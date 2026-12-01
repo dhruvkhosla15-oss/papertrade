@@ -2237,6 +2237,29 @@ ok("three losers: the auto square-off charge is booked once per order of the sys
    f"{len(_sys3())} orders, charges {[l.amount for l in _chg3()]}")
 # ==== end of the Risk officer's block, 2 Dec 2026 =====================================================================
 
+# ==== HELD for the owner, 2 Dec 2026: an order bigger than the position (a flip) and the old position's exits ======
+# Long 10 with a stop-loss and a target for 10; the user sells 15 at market: short 5, as he asked. The stop and the
+# target of the long he no longer has stayed resting and each later sold 10 more: 15, then 25 lots short.
+at(datetime(2026, 12, 10, 12, 0)); feed.set(F_CRUDE, 6000); engine._consumed.clear()
+for _fn, _a, _b, _stp, _tgp in (("flip_l", "BUY", "SELL", 5900.0, 6100.0), ("flip_s", "SELL", "BUY", 6100.0, 5900.0)):
+    feed.set(F_CRUDE, 6000); engine._consumed.clear()
+    mk_user(_fn, 50_000_000)
+    trade(_fn, F_CRUDE, _a, 10)
+    _fs = trade(_fn, F_CRUDE, _b, 10, order_type="SL", trigger_price=_stp, validity="GTT")
+    _ft = trade(_fn, F_CRUDE, _b, 10, order_type="LIMIT", limit_price=_tgp, validity="GTT")
+    _fo = trade(_fn, F_CRUDE, _b, 12, order_type="LIMIT", limit_price=_tgp, validity="GTT")     # bigger than the position: his own choice, margin reserved for 2 lots
+    trade(_fn, F_CRUDE, _b, 15); db.expire_all()
+    _sg = -1 if _a == "BUY" else 1
+    ok(f"flip ({_fn}): an order for 15 against a position of 10 leaves 5 the other way, and the old position's stop-loss and target are cancelled with it",
+       _rq(_fn, F_CRUDE) == _sg * 500 and db.get(Order, _fs.id).status == "CANCELLED" and db.get(Order, _ft.id).status == "CANCELLED"
+       and db.get(Order, _ft.id).reason == "Cancelled — position closed", f"qty {_rq(_fn, F_CRUDE)} stop {db.get(Order, _fs.id).status} target {db.get(Order, _ft.id).status}")
+    ok(f"flip ({_fn}): an order the user himself made bigger than his position is left as it was", db.get(Order, _fo.id).status == "OPEN" and db.get(Order, _fo.id).qty == 1200)
+    engine.cancel_order(db, users[_fn], _fo.id)
+    for _p in (_stp - 150 * (1 if _a == "BUY" else -1), _tgp + 150 * (1 if _a == "BUY" else -1)):
+        feed.set(F_CRUDE, _p); engine._consumed.clear(); _pend(F_CRUDE)
+    ok(f"flip ({_fn}): the old stop's price and the old target's price trade nothing more: the account holds the 5 lots it asked for",
+       _rq(_fn, F_CRUDE) == _sg * 500 and not _resting(_fn, F_CRUDE), f"qty {_rq(_fn, F_CRUDE)}")
+
 if __name__ == "__main__":
     print(f"\nWEEKLY SIMULATION: {checks['pass']} passed, {checks['fail']} failed")
     sys.exit(1 if checks["fail"] else 0)

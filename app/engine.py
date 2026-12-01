@@ -951,6 +951,18 @@ class Engine:
                                 lot_size=ins.lot_size, qty=new, avg_price=price, expiry=ins.expiry,
                                 margin_blocked=need, product=order.product or "NRML")
                 db.add(npos)
+                # The old position is closed (the order was bigger than it and opened one the other way). A
+                # stop-loss or target that rested to CLOSE the old position goes with it, as when a position is
+                # closed exactly: left resting, each later traded its full size in the direction of the NEW
+                # position (long 10 with a stop and a target for 10, 15 sold: short 5, then 15, then 25 lots
+                # short; found 2 Dec 2026; owner, 26 Nov 2026: "account should not hold a short position it
+                # never asked for"). Only orders that were no bigger than the old position and reserved no
+                # margin are touched: one the user made bigger than his position is his own choice.
+                exit_side = "SELL" if cur > 0 else "BUY"
+                for o2 in db.query(Order).filter_by(user_id=user.id, token=order.token, status="OPEN", side=exit_side).all():
+                    if o2.id != order.id and (o2.qty or 0) <= abs(cur) and not (o2.margin_blocked or 0):
+                        o2.status = "CANCELLED"; o2.reason = "Cancelled — position closed"
+                        self._emit(user.id, {"type": "order", "order": self.order_dict(o2)})
             else:
                 pos.qty = new
                 # The user has closed PART of his position himself. A stop-loss or target he had resting for the

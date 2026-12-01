@@ -2461,6 +2461,52 @@ for _fn, _a, _b, _stp, _tgp in (("flip_l", "BUY", "SELL", 5900.0, 6100.0), ("fli
     ok(f"flip ({_fn}): the old stop's price and the old target's price trade nothing more: the account holds the 5 lots it asked for",
        _rq(_fn, F_CRUDE) == _sg * 500 and not _resting(_fn, F_CRUDE), f"qty {_rq(_fn, F_CRUDE)}")
 
+# ==== HELD for the owner, 2 Dec 2026: a margin call on a book with too few buyers and the user's stop / target ======
+# 12 crude lots on 1,000,000 coins with a stop-loss and a target for all 12. A gap of 8.5% takes the account below
+# its maintenance requirement. The margin call cancelled every waiting order first and then found buyers for 3 lots
+# only: with 9 lots (later 5) still open the account was no longer in a margin call, and they had neither stop nor
+# target any more. With no buyer at all nothing was closed and the whole position had lost both.
+at(datetime(2026, 12, 10, 13, 0)); feed.set(F_CRUDE, 6000); feed.set(F_NIFTY, 26000); feed.set(I_NIFTY, 26000); engine._consumed.clear()
+for _mn in ("mc_none", "mc_part", "mc_deep"):
+    feed.set(F_CRUDE, 6000); engine._consumed.clear()
+    mk_user(_mn, 1_000_000)
+    trade(_mn, F_CRUDE, "BUY", 12)
+    _ms = trade(_mn, F_CRUDE, "SELL", 12, order_type="SL", trigger_price=5000.0, validity="GTT")
+    _mt = trade(_mn, F_CRUDE, "SELL", 12, order_type="LIMIT", limit_price=6300.0, validity="GTT")
+    _mo = trade(_mn, F_NIFTY, "BUY", 1, order_type="LIMIT", limit_price=10000.0, validity="GTT") if _mn == "mc_part" else None   # an opening order: it blocks margin
+    _mu = users[_mn]
+    if _mn == "mc_deep":
+        feed.set(F_CRUDE, 5490)
+    else:
+        _thin(F_CRUDE, 5490.0, 5489.5, 0 if _mn == "mc_none" else 3)
+    _mf = engine.funds(db, _mu)
+    ok(f"margin call ({_mn}): after the gap the account is below its maintenance requirement", _mf["equity"] < _mf["maintenance"], str(_mf))
+    engine._consumed.clear(); run(engine._check_liquidations()); db.expire_all()
+    _ms, _mt = db.get(Order, _ms.id), db.get(Order, _mt.id)
+    if _mn == "mc_none":
+        ok("margin call with no buyer at all: nothing is closed, and the stop-loss and the target are still there", _rq(_mn, F_CRUDE) == 1200 and (_ms.status, _mt.status, _ms.qty, _mt.qty) == ("OPEN", "OPEN", 1200, 1200),
+           f"qty {_rq(_mn, F_CRUDE)} stop {_ms.status} target {_mt.status}")
+        feed.set(F_CRUDE, 5490); engine._consumed.clear(); run(engine._check_liquidations()); db.expire_all()
+        ok("margin call, buyers are back: the position is closed and its stop-loss and target are cancelled with it", _rq(_mn, F_CRUDE) == 0 and not _resting(_mn, F_CRUDE)
+           and db.get(Order, _ms.id).reason == "Cancelled — margin call", f"qty {_rq(_mn, F_CRUDE)} {db.get(Order, _ms.id).status} {db.get(Order, _ms.id).reason}")
+    elif _mn == "mc_part":
+        ok("margin call with buyers for 3 of 12 lots: the 9 lots left keep the stop-loss and the target, cut to 9 lots", _rq(_mn, F_CRUDE) == 900 and (_ms.status, _mt.status, _ms.qty, _mt.qty) == ("OPEN", "OPEN", 900, 900)
+           and "margin call" in (_ms.reason or ""), f"qty {_rq(_mn, F_CRUDE)} stop {_ms.status} {_ms.qty} {_ms.reason} target {_mt.status} {_mt.qty}")
+        ok("margin call: a waiting order that would open a position (it blocks margin) is cancelled at once, as before", db.get(Order, _mo.id).status == "CANCELLED" and db.get(Order, _mo.id).reason == "Cancelled — margin call", db.get(Order, _mo.id).status)
+        for _i in range(4):
+            _thin(F_CRUDE, 5490.0, 5489.5, 3); engine._consumed.clear(); run(engine._check_liquidations()); db.expire_all()
+        _left = _rq(_mn, F_CRUDE); _ms, _mt = db.get(Order, _ms.id), db.get(Order, _mt.id)
+        ok("margin call with few buyers, the passes that follow: lots stay open once the account is covered again, and their stop-loss and target are for exactly those lots",
+           0 < _left < 900 and not engine.funds(db, _mu)["margin_short"] and (_ms.status, _mt.status, _ms.qty, _mt.qty) == ("OPEN", "OPEN", _left, _left), f"left {_left} stop {_ms.status} {_ms.qty} target {_mt.status} {_mt.qty}")
+        feed.set(F_CRUDE, 6310); engine._consumed.clear(); _pend(F_CRUDE)
+        ok("margin call with few buyers: the target then closes exactly the lots left; flat, nothing resting", _rq(_mn, F_CRUDE) == 0 and not _resting(_mn, F_CRUDE), f"qty {_rq(_mn, F_CRUDE)}")
+    else:
+        ok("margin call on a deep book: everything is closed and the stop-loss and target are cancelled with the words a margin call has always given, as before",
+           _rq(_mn, F_CRUDE) == 0 and (_ms.status, _mt.status) == ("CANCELLED", "CANCELLED") and _ms.reason == _mt.reason == "Cancelled — margin call" and not _resting(_mn, F_CRUDE),
+           f"qty {_rq(_mn, F_CRUDE)} stop {_ms.status} {_ms.reason} target {_mt.status} {_mt.reason}")
+    _ll = db.query(Ledger).filter_by(user_id=_mu.id).order_by(Ledger.id.desc()).first()
+    ok(f"margin call ({_mn}): coins equal the last ledger line", near(_mu.balance, _ll.balance_after, 0.011), f"{_mu.balance} vs {_ll.balance_after}")
+
 if __name__ == "__main__":
     print(f"\nWEEKLY SIMULATION: {checks['pass']} passed, {checks['fail']} failed")
     sys.exit(1 if checks["fail"] else 0)

@@ -2188,6 +2188,55 @@ ok("no short: the target then closes exactly what is held; the account is flat, 
    (_np is None or _np.qty == 0) and db.get(Order, _sl.id).status == "CANCELLED" and db.get(Order, _tg.id).status == "FILLED",
    f"qty {_np.qty if _np else 0}, stop {db.get(Order, _sl.id).status}, target {db.get(Order, _tg.id).status}")
 
+# ==== Risk officer, 2 Dec 2026: checks of rules that held when attacked (nothing fixed with them) =====================
+# (a) The same rule for a SHORT position: the user buys back part of it himself while a stop-loss and a target rest
+# for all of it; both are cut to the lots left and the account never ends LONG without having asked for it.
+at(datetime(2026, 12, 10, 10, 0)); feed.set(F_NIFTY, 26000); feed.set(I_NIFTY, 26000); engine._consumed.clear()
+mk_user("nolong", 5_000_000)
+trade("nolong", F_NIFTY, "SELL", 5)
+_nl = users["nolong"]
+_sl = engine.place_order(db, _nl, F_NIFTY, "BUY", 5, "SL", trigger_price=26200)
+_tg = engine.place_order(db, _nl, F_NIFTY, "BUY", 5, "LIMIT", limit_price=25700)
+trade("nolong", F_NIFTY, "BUY", 2); db.expire_all()
+_sl, _tg = db.get(Order, _sl.id), db.get(Order, _tg.id)
+ok("no long: after the user buys back 2 of his 5 short lots, his stop-loss and his target are cut to the 3 lots left",
+   (_sl.lots, _tg.lots, _sl.qty, _tg.qty) == (3, 3, 225, 225) and _sl.status == _tg.status == "OPEN" and not (_sl.margin_blocked or _tg.margin_blocked), f"{_sl.lots} {_tg.lots} {_tg.reason}")
+feed.set(F_NIFTY, 25680); feed.set(I_NIFTY, 25680); engine._consumed.clear(); _pend(F_NIFTY)
+ok("no long: the target then buys back exactly what is short; the account is flat and the stop is cancelled",
+   _rq("nolong", F_NIFTY) == 0 and db.get(Order, _sl.id).status == "CANCELLED" and db.get(Order, _tg.id).status == "FILLED", f"qty {_rq('nolong', F_NIFTY)}")
+feed.set(F_NIFTY, 26400); feed.set(I_NIFTY, 26400); engine._consumed.clear(); _pend(F_NIFTY)
+ok("no long: a later rise through the stop's price buys nothing", _rq("nolong", F_NIFTY) == 0 and engine.funds(db, _nl)["used_margin"] == 0, str(_rq("nolong", F_NIFTY)))
+# (b) Worst loser first with THREE losing positions (26 Nov had seen it with one pair only), only the lots needed,
+# and the auto square-off charge once per order of the system.
+at(datetime(2026, 12, 10, 11, 0)); feed.set(F_NIFTY, 26000); feed.set(I_NIFTY, 26000); feed.set(F_CRUDE, 6000); feed.set(F_GOLD, 78000); engine._consumed.clear()
+mk_user("three", 3_000_000)
+trade("three", F_NIFTY, "BUY", 2); trade("three", F_CRUDE, "BUY", 5); trade("three", F_GOLD, "BUY", 1)
+feed.set(F_NIFTY, 25740); feed.set(I_NIFTY, 25740); feed.set(F_CRUDE, 5700); feed.set(F_GOLD, 77220)     # -1% (-39,000), -5% (-150,000), -1% (-78,000)
+_t3 = users["three"]
+coins("three", -(engine.funds(db, _t3)["available"] + 30_000), "coins taken out: 30,000 short")
+
+
+def _sys3():
+    return [o for o in db.query(Order).filter_by(user_id=_t3.id).order_by(Order.id).all() if (o.reason or "").startswith(("Auto square-off", "Liquidated"))]
+
+
+def _chg3():
+    return [l for l in db.query(Ledger).filter_by(user_id=_t3.id, kind="COMMISSION").all() if (l.note or "").startswith("Auto square-off charge")]
+
+
+engine._consumed.clear(); run(engine._check_liquidations()); db.expire_all()
+ok("three losers, 30,000 short: one lot of the WORST loser (crude) is sold and nothing else",
+   (_rq("three", F_CRUDE), _rq("three", F_NIFTY), _rq("three", F_GOLD)) == (400, 150, 100) and [(o.token, o.qty) for o in _sys3()] == [(F_CRUDE, 100)]
+   and engine.funds(db, _t3)["available"] >= 0, f"{_rq('three', F_CRUDE)} {_rq('three', F_NIFTY)} {_rq('three', F_GOLD)} {[(o.symbol, o.qty) for o in _sys3()]}")
+coins("three", -(engine.funds(db, _t3)["available"] + 400_000), "coins taken out: 400,000 short")
+engine._consumed.clear(); run(engine._check_liquidations()); db.expire_all()
+ok("three losers, 400,000 short: the rest of the worst loser goes first, then the next worst (gold); the smallest loser (NIFTY) is not touched",
+   (_rq("three", F_CRUDE), _rq("three", F_NIFTY), _rq("three", F_GOLD)) == (0, 150, 0) and [o.token for o in _sys3()] == [F_CRUDE, F_CRUDE, F_GOLD]
+   and engine.funds(db, _t3)["available"] >= 0, f"{_rq('three', F_CRUDE)} {_rq('three', F_NIFTY)} {_rq('three', F_GOLD)} {[(o.symbol, o.qty) for o in _sys3()]} {engine.funds(db, _t3)['available']}")
+ok("three losers: the auto square-off charge is booked once per order of the system (3 orders, 3 charges of 50)", len(_sys3()) == 3 and [round(-l.amount, 2) for l in _chg3()] == [50.0, 50.0, 50.0],
+   f"{len(_sys3())} orders, charges {[l.amount for l in _chg3()]}")
+# ==== end of the Risk officer's block, 2 Dec 2026 =====================================================================
+
 if __name__ == "__main__":
     print(f"\nWEEKLY SIMULATION: {checks['pass']} passed, {checks['fail']} failed")
     sys.exit(1 if checks["fail"] else 0)

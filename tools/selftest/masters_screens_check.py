@@ -72,6 +72,13 @@ async def main():
         ok("owner: his user is NOT in the owner's own Users list", "Test User" not in await o.inner_text("#uTbl tbody"))
         await o.click("[data-nav=masters]"); await o.wait_for_timeout(1500); await o.click("#moU tr[data-vu]"); await o.wait_for_timeout(2500)
         ok("owner: can open his user's details to look", await o.is_visible("#detail") or await o.locator(".modal:not(.hidden)").count()>0)
+        # 2 Dec 2026: for a master's user this panel had no row to read (he is not in the owner's own Users list): on Daily / Weekly / Monthly it showed
+        # Realised 0 and Commission 0 whatever he had traded, and All Time left out his finished weeks. It reads his master's book now.
+        FUNDS="() => Object.fromEntries([...document.querySelectorAll('#dFunds .stat')].map(s => [s.querySelector('span').textContent.trim(), s.querySelector('b').textContent.trim()]))"
+        await o.click("#pdBar2 [data-pm=week]"); await o.wait_for_timeout(3000); pw_=await o.evaluate(FUNDS)
+        await o.click("#pdBar2 [data-pm=all]"); await o.wait_for_timeout(3000); pa_=await o.evaluate(FUNDS)
+        ok("owner: his user's panel shows the week's commission and closed-trade result (the same commission as the master's Weekly Record), on Weekly and on All Time",
+           abs(abs(num(pw_.get("Commission","0")))-br_)<=1.01 and abs(abs(num(pa_.get("Commission","0")))-br_)<=1.01 and num(pw_.get("Realised","0"))!=0 and abs(num(pw_.get("Net P&L","0"))+bp+br_)<=1.01, f"weekly {pw_} all time {pa_} master's record: book P&L {bp} commission {br_}")
         # 26 Nov 2026: the panel offered Square off, Freeze, Reset password, Delete and the trading-access switches for a master's user;
         # every one is refused by the server, and Freeze and Reset password said nothing at all (a script error the page hid)
         shown=await o.evaluate("() => ['#dSquare','#dFreeze','#dPass','#d2fa','#dDelete','#dAccWrap','#dLook'].filter(s => { const e=document.querySelector('#detail '+s); return e && e.getClientRects().length>0; })")

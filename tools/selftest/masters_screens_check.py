@@ -87,6 +87,28 @@ async def main():
         ok("master: the flat user is deleted, coins all back (1,00,000), user greyed 'deleted'", num(await m.inner_text("#sStock"))==1000000 and num(await m.inner_text("#sWith"))==0 and "deleted" in await m.inner_text("#uT tbody"), await m.inner_text("#uT tbody"))
         await m.click("[data-nav=weekly]"); await m.wait_for_timeout(2500)
         ok("master: the week still shows the deleted user's result", abs(num(await m.inner_text("#wOurs"))-bt)<=1.01 and "deleted" in await m.inner_text("#wT tbody"), await m.inner_text("#wT tbody"))
+        # ---- idle time (owner's decision, 26 Nov 2026; check added 2 Dec 2026) ----
+        # The owner's page never logs out by itself ("admin has to log out to log out"); a master's page still does after
+        # 30 minutes without a touch, and that ends the login on the server too. The browser's clock is moved, nothing waits.
+        # The master gets a login of its own here, so that the log-out does not end the login the steps below go on with.
+        ic=await b.new_context(viewport={"width":1280,"height":900}); await ic.add_cookies(await oc.cookies()); io=await ic.new_page(); await io.clock.install()
+        await io.goto(B+"/admin"); await io.wait_for_selector("#appView:not(.hidden)",timeout=15000)
+        await io.clock.fast_forward("31:00"); await io.wait_for_timeout(1200); await io.clock.fast_forward("05:00:00"); await io.wait_for_timeout(1200)
+        otok=next(c["value"] for c in await ic.cookies() if c["name"]=="pt_session")
+        ok("owner: his page is still open after 31 idle minutes and five idle hours more, and his login still works",
+           await io.locator("#appView:not(.hidden)").count()==1 and httpx.get(B+"/api/admin/users",cookies={"pt_session":otok}).status_code==200)
+        await ic.close()
+        ic=await b.new_context(viewport={"width":390,"height":800})
+        r=await ic.request.post(B+"/api/login",data={"username":"testmaster","password":"mine12345"})
+        r=await ic.request.post(B+"/api/login/2fa",data={"pre_token":(await r.json()).get("pre_token",""),"code":pyotp.TOTP(sec).now()})
+        im=await ic.new_page(); await im.clock.install(); await im.goto(B+"/admin"); await im.wait_for_selector("#appView:not(.hidden)",timeout=15000)
+        mtok=next(c["value"] for c in await ic.cookies() if c["name"]=="pt_session")
+        await im.clock.fast_forward("20:00"); await im.wait_for_timeout(400); await im.mouse.move(100,200); await im.mouse.move(120,220); await im.clock.fast_forward("20:00"); await im.wait_for_timeout(1200)
+        ok("master: 20 minutes, a touch, 20 minutes more: his page is still open", await im.locator("#appView:not(.hidden)").count()==1 and httpx.get(B+"/api/master/me",cookies={"pt_session":mtok}).status_code==200)
+        await im.clock.fast_forward("31:00"); await im.wait_for_timeout(2500)
+        ok("master: 31 idle minutes log him out, on the server too", httpx.get(B+"/api/master/me",cookies={"pt_session":mtok}).status_code==401 and await im.is_visible("#lu"))
+        ok("master: ... and the login his other screen uses goes on", await m.evaluate("() => fetch('/api/master/me').then(r => r.status)")==200)
+        await ic.close()
         # ---- owner: take coins back, pause ----
         o._ans=["1000000"]; await o.keyboard.press("Escape"); await o.evaluate("document.querySelectorAll('.modal').forEach(x=>x.classList.add('hidden'))"); await o.click("#moTake"); await o.wait_for_timeout(2500)
         ok("owner: takes all 1,00,000 coins back", "0" == (await o.inner_text("#moStats .stat:first-child b")).strip(), await o.inner_text("#moStats"))

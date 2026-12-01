@@ -1,31 +1,25 @@
-limefx officers' nightly audit, 26 Nov 2026 (IST): LOOPHOLE FOUND AND FIXED. In the new Masters feature a master could give the same coins to two users at the same instant: coins from nothing. Closed, with 7 smaller faults. THREE FIXES WAIT FOR YOU.
+limefx officers' nightly audit, 2 Dec 2026 (IST). FAULTS FOUND AND FIXED (five small display faults); TWO STOP-LOSS FIXES WAITING FOR YOU. No loophole, nothing gives free coins. First audit since 26 Nov.
 
-Technology: found. Every movement of coins now waits its turn like an order. Clean start, jobs running, alarm fires, a forced restart lost none of 2,351 orders, backup and restore bring back masters too. 100 users: screens 73 ms, orders 152 ms; double last night's, but so is yesterday's code on tonight's test machine: not the site. Caution: once a master exists, never go back to a version before 25 Nov; it treats him as an owner.
+Technology: clean. Site starts cleanly, all jobs run, backup complete. Killed in mid-trading: back in 1 second, no order lost or doubled. Restore drill (owed from Sunday): whole site back from the encrypted copy, 59 checks, 0 failed. Disk alarm works. 100 users: screens 68 ms, orders 93 ms, no errors. 300 users: no errors, but slow on our small test machine (3 to 4 seconds).
 
-Security: found. Also closed: deleting a user as his order filled could leave a shut account holding a trade. Nobody can reach another account. Masters' walls, access switches, login and all 7 markets (NSE, BSE, MCX, Currency, Forex, Global, Crypto) attacked: clean. 22 sweep rows, no-login sweep clean. Same 3 old software reports, no secrets.
+Security: clean. Attacked the new stop-loss behaviour, the empty stop-loss box, Square off racing a user's orders, a master withdrawing from a losing user, a second owner login: nothing. All seven markets attacked by hand. 12 sweep rows; two more (slow requests, visitor price connection) gave unclear results on a busy machine and will be redone; the daily check's own attacks on both passed. No-login sweep of 118 addresses: all shut. Known software weaknesses: nothing new. No passwords or keys in the code.
 
-Accounts: found. Two masters, five users, a real Sunday cut-off: stock plus users' coins equals what you gave, the share adds up to the paisa, a finished week never changes. The screens and Excel files compared agreed. 60 commissions by hand, incl. MCX: correct. A deleted account was listed differently in places (one Excel said "frozen"); now the same everywhere. No total was wrong.
+Accounts: clean. About 1,200 comparisons of screens and Excel files against our own sums (seven accounts, seven markets, a cut-off, expiries): none off. Commission recomputed by hand, including the new commission at expiry: right to the paisa, charged once.
 
-Price: clean. Expiry proved in NSE, BSE and MCX; a silent connection refuses orders in Crypto and Forex.
+Price: clean. Every market: buys at the offer, sales at the bid, nothing while shut; one closing price everywhere after a weekend restart; expiry prices right; with contract lists missing, orders are refused.
 
-UI: found. Master and user pages and the new Masters pages studied on phone, tablet and computer. Corrected: Freeze and Reset password on a master's user said nothing when refused; a long ledger note cut the balance; the phone home screen cut the top gainer's price.
+UI: found, fixed. (1) When you opened a master's user, his Realised and Commission showed 0 on Daily, Weekly and Monthly; now his real figures. (2) Light theme: the highlighted strike, the market-depth prices and the "Not activated" note were too pale to read; now darker. (3) "$ USD" broke over two lines. New brand checked on every screen. Your choice: in the light theme, lime on white for selected buttons is faint.
 
-Risk: found. Square off said "closed" with lots still open; now it says how many are left. 144 hard moves held. After a 10% gap 10 lakh coins still end about 30 lakh below zero in Crypto, Forex and Global, 17 lakh in Currency. New: a master's three users on 30 lakh coins won or lost 1.2 crore on a 10% move; nothing ties their positions to his coins. Suggested limit: their margin together within his coins.
+Risk: found, waiting. 102 hard moves: warning, shortfall, then only the lots needed, worst loser first, one charge per order. After a 10% gap an account can end about 1.7 times its coins below zero in Currency and about 3 times in Crypto, Forex and Global (unchanged). Two faults, no coins gained: (a) a user long 10 lots with a stop and a target who sells 15 ends short 5 as asked, but the old stop and target later sell again: short 15, then 25. (b) A margin call on a thin market cancels the user's stop and target even when it cannot close the position.
 
-User experience: clean. New user, new master, a master's user: no dead end, each step under 2 seconds.
+User experience: found, fixed. Your notice to all users appeared only 20 seconds after opening the app; now within a few seconds. New user: every step under 2 seconds, every refusal plain.
 
-Compliance (not a legal opinion): found. The master's page source named a price provider in unused styling; removed. Two-step login cannot be skipped. Deleted users' data is now kept without time limit: how long, and whether the business is within the law, is for your lawyer and accountant.
+Compliance: access, two-step login, records, hashed passwords checked; your page stays logged in, a master's logs out after 30 minutes, as decided. Not recorded: Master logins and downloads. Users are not told beforehand that expiry carries commission. This is not a legal opinion; your lawyer and accountant decide what is lawful.
 
-Release: independent reviewer approved after one correction; one change moved to the branch. Final self-test: 0 failed.
+Release: approved by an independent reviewer, no objection.
 
-No master existed on live while this was open: nobody gained. Coins you added at the exact instant of a user's fill could, rarely, have lost one entry; the live ledgers would tell.
+Added to the daily checks: a stop-loss shrinks with its position in every market; every expiry commission is in the ledger once.
 
-Checks added: 21 Masters, 30 simulation, 7 browser.
+Waiting for you: branch security-fix/2026-12-02 (faults a and b; they change what happens to a user's own orders). Open Claude and say "put security-fix/2026-12-02 live".
 
-Waiting for you: open Claude and say "put security-fix/2026-11-26 live":
-1. Stop-loss and target on one position: if one fills in part, cut the other to the lots left (now the account can end short).
-2. Square off cancels a user's stop only once the position is really closed.
-3. Your panel for a master's user shows no buttons that cannot work.
-Also: the Stop-loss sheet starts at the current price and can close the position at once. Start it empty?
-
-Not tested: 300-user load; MCX options; real exchange messages.
+Not tested: the Monday 9:15 reminder on screen.

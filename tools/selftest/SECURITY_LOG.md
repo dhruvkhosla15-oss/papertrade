@@ -11,19 +11,17 @@ account is rewritten, honest trading unchanged). Only a fix that cannot meet tho
 branch `security-fix/YYYY-MM-DD` for the owner.
 
 ## Waiting for the owner
-Branch `security-fix/2026-11-26` is waiting (three separate commits, each with its check; "put security-fix/2026-11-26
-live", or name the ones wanted). Weekly simulation on the branch: 6883 passed, 0 failed.
-1. (26 Nov) A stop-loss AND a target on one position, and one of them closes only part of it (too few buyers): the
-   other is cut down to the lots that are left (now the target later sells too many and the account ends short: 2
-   lots in the test, 7 once the rest of the stop also fills). New sentence on the order: "Reduced to N lots — part
-   of the position was closed by your other exit order". Changes a user's own order.
-2. (26 Nov) Square off pressed by the owner or a master cancels the user's waiting orders on a contract only once
-   its position is really closed, as the user's own Exit does (now they are cancelled first, so a position that
-   could not be closed, or only in part, is left without its stop-loss). Changes what happens to a user's order.
-3. (26 Nov) The owner's panel for a master's user or a deleted account is look-only: Square off, Freeze, Reset
-   password, Delete and the access switches are hidden (the server refuses them all) and one line says why. Held by
-   the release reviewer: new look and two new sentences on the owner's page. (Live since 26 Nov: those buttons at
-   least SAY why they are refused; Freeze and Reset password said nothing.)
+Branch `security-fix/2026-12-02` is waiting (two separate commits, each with its check; "put security-fix/2026-12-02
+live", or name the one wanted). On the branch: weekly simulation 6917 / 0; full self-test once: 329 / 0, 325 / 0, 92 / 0.
+1. (2 Dec) An order bigger than the position (a flip) cancels the stop-loss and target that rested to close the OLD
+   position, as an exact close does (now: long 10 with a stop and a target for 10, 15 sold: short 5 as asked, then
+   each old exit sells 10 more: 15, then 25 lots short; margin is asked at each fill, no coins gained). In line with
+   the owner's sentence of 26 Nov 09:13, but it changes what happens to a user's own order.
+2. (2 Dec) A margin call cancels the user's stop-loss and target on a contract only once its position is really
+   closed, as the Master's Square off does since 26 Nov (now: all waiting orders are cancelled first; on a thin book
+   part or nothing is sold and the lots still open have lost their stop and target: 5 of 12 crude lots in the test).
+   Orders that block margin are cancelled at once as before. Changes what happens to a user's order.
+(`security-fix/2026-11-26`: all three items were put live by the owner on 26 Nov 08:27. Nothing of it is waiting.)
 (`security-fix/2026-11-25`: items 2 to 6 were put live by the owner on 25 Nov 08:48, item 1 was REFUSED: a trade or a
 cut-off never books at the closing price. Do not offer item 1 again. Nothing of that branch is waiting.)
 Not ready, sketch only (`tools/selftest/held/crypto_price_before_book.patch`): a crypto stop (or a forex order) filled
@@ -33,12 +31,23 @@ READ THAT NOTE on the live site first; the figure decides whether the rule is ne
 sold 0.8% above the market, about 328,600 coins; a EURUSD buy 2% under the quote).
 Decisions and wishes put to the owner (do not build without his word; do not repeat in the report once he has
 answered; what he decided is under "Owner's decisions" at the end and is not here):
-- (26 Nov, Masters) Nothing ties what a master's users hold to the coins that master was given (test: three users on
-  3,000,000 coins won or lost 12.1 million on a 10% step). Suggested, not built: his users' margin in use together
-  not above the coins given to him, and / or a largest position value per master and market. With it: when his
-  users lose more than their coins, the owner's percentage is worked out on the whole loss (3.64 of 4.84 million
-  had no coins behind it): count only up to the users' coins? A master whose users win owes his side whether or
-  not he holds that many coins: a warning line on the Masters page?
+- (2 Dec) New tonight: write the exact package versions down so a deploy never installs a version nobody tested
+  (the list gives lowest versions only; tonight's newest all passed)? A "disk has room again" message? A master's
+  30-minute idle rule also on the server (it lives in his page; a copied login lasts its 30 days)? Tell users
+  somewhere that an expiry carries the ordinary commission (now only the ledger line afterwards), and tell a user
+  whose contract expired while the app was shut? After a Square off by the owner or a master that closes part,
+  the user's stop reads "Reduced to N lots — you closed part of the position" (he did not): other words? The
+  intraday square-off cancels stop and target first and says "squared off" when only part was sold: treat it
+  like Square off? Light theme: selected buttons and green links are lime on pale lime or white (2.3 to 3.1 to
+  1) and the weekly-settlement pop-up title is pale red on white: darker, or leave (brand colours)? "His Coins"
+  on the master's tab carries the rupee sign, the cards above do not. A master's Square off line in the
+  activity record has a stray bar ("Master x: | Square off pressed"). The master's coins box takes "true" or
+  "1e5" as an amount (1 / 100,000; nothing is created): numbers only? The Ledger at 360 breaks a contract name
+  inside the word. `.bad` backups are never pruned.
+- (26 Nov, Masters; the limit on a master's exposure was DECIDED on 26 Nov 09:24: none, do not offer again) When a
+  master's users lose more than their coins, the owner's percentage is worked out on the whole loss: count only up
+  to the users' coins? A master whose users win owes his side whether or not he holds that many coins: a warning
+  line on the Masters page?
 - (26 Nov, Masters) Removing a master deletes his account and his stock lines (one line stays in the activity
   record) and his number can go to the next account: keep them, as for users? A master's login / log-out and own
   password change leave no line. A master has no Excel download of his own. The owner has no list of pop-ups
@@ -47,13 +56,9 @@ answered; what he decided is under "Owner's decisions" at the end and is not her
   Commission and Book Total are each rounded to whole coins (-336 + 377 can read +40).
 - (26 Nov) ROLL-BACK RULE (for whoever maintains the site, proven): once a master exists, never deploy a version from
   before 25 Nov (4b843fc): that code treats every master, even a paused one, as an owner.
-- (26 Nov) A one-off, read-only look at the live ledgers for a line whose balance does not follow from the line before
-  would show whether "coins added at the very instant of that user's fill" (fixed 26 Nov) ever hit a real account.
 - (26 Nov) Deleted users' data is now kept without a time limit (decision of 25 Nov): how long it may be kept is for
   the owner and his lawyer (said once). The row of a deleted account keeps its password hash: wipe it at deletion?
   The database now only grows (about 200 MB a year at 1,000 fills a day): a yearly archive, some day?
-- (26 Nov) Stop-loss sheet: the trigger starts at the current price; pressed as it is, it was accepted once in six
-  presses and closed the position at once. Start it EMPTY? (extends the item of 21 Nov.)
 - (26 Nov) The owner's Reset password takes a password of any length (3 letters worked); every other password box
   asks for 6. A second square-off notice arriving while the first pop-up is open only shows at the next opening of
   the app. The liquidation pop-up writes "₹-15,055", the screens "-₹15,055". "+ Watchlist" still reads "+ Watchlist"
@@ -103,8 +108,6 @@ answered; what he decided is under "Owner's decisions" at the end and is not her
 - (21 Nov) Activity record: still no line for a Master login / log-out, backup / Excel downloads, the Master's own
   password change, the daily price-feed login, a refused action. A deleted user's name, coins lines and balance at
   deletion stay in the record for good (the coin history he wished kept): a keeping time?
-- (21 Nov) Position card: show that a stop-loss or target is resting. The Stop-loss sheet opens with the trigger at
-  the current price, which is always refused if left unchanged: leave it empty, or start it a little away?
 - (21 Nov) The same person is called "trainer", "admin" and "master" in the app. Trade History on a phone is a table
   cut at the right (cards like the Order Book?). Master tables on a phone / tablet scroll sideways; the Order Book
   table between 641 and 710 px. Pulse top cards on a phone cut the price with "…". A maintenance time earlier than
@@ -275,7 +278,22 @@ activity record. `security-fix/2026-11-16` is on main since 16 Nov 2026; `securi
 - run.sh (26 Nov 2026): the Masters check really runs in the full run (it stopped at "Not logged in" since 25 Nov:
   the browser check left the two-step login on).
 
+- Stop follows the position, in every market (2 Dec 2026): test account B buys 2 lots, rests a stop-loss for 2 far
+  below the market, sells 1: the stop must ask for 1 lot (owner's rule of 26 Nov; proven to bite: with the rule
+  switched off it fails in all seven markets). `_follow_down`.
+- Books (2 Dec 2026, read only): the commission of every expiry settlement of the last 10 days is in that account's
+  ledger once (fails with a line removed or doubled).
+- `weekly_sim.py` (2 Dec 2026): "no long: …" (3: stop and target of a SHORT follow it when part is bought back),
+  "three losers: …" (3: worst loser first, only the lots needed, one charge per order). 6892 → 6898. Waiting on the
+  branch with their fixes: "flip (…)" (6), "margin call (…)" (13).
+- `masters_screens_check.py` (2 Dec 2026, 28 → 33): the owner's page is open after 31 idle minutes and five hours, a
+  master's logs out after 30, on the server too, and only that login; the owner's panel of a master's user shows
+  the Commission of the master's Weekly Record.
+
 ## Normal-working checks added to `site_check.py` (private copy, real browser)
+- 2 Dec 2026 (three, `ui_block_2dec`): light theme: the at-the-money strike, the market-depth prices and the "Not
+  activated" heading reach 3 to 1 against their background; "$ USD" on the crypto sheet is on one line; the
+  Master's notice comes up within 14 s of opening the app and not again after OK. The browser check has 328 checks.
 - 26 Nov 2026 (four, `ui_block_26nov`): the Master's user panel coin ledger at 1440 shows every "Balance after" with
   a 120-letter note and the week-close lines; Settings: the MCX futures commission field shows the server's figure
   and Save stores what is typed; user Pulse at 412 and at 360: the Top gainer / Top loser figures in full.
@@ -332,8 +350,8 @@ Each night: the 5 fresh ideas, plus the 10 rows that have waited longest. Add a 
 | 4 | NSE option (thin) | market, book depth | normal | open | 25 Nov (depth race; no thin strike listed) |
 | 5 | NSE option | stop-loss opening a short | normal | open | 25 Nov |
 | 6 | NSE option | limit, remainder | normal | open | 25 Nov |
-| 7 | NSE any | any | normal | shut / first instant of session | 26 Nov |
-| 8 | NSE any | exit / new | normal | feed down / just back | 21 Nov |
+| 7 | NSE any | any | normal | shut / first instant of session | 2 Dec |
+| 8 | NSE any | exit / new | normal | feed down / just back | 2 Dec |
 | 9 | NSE any | any | normal | expiry minute | 26 Nov |
 | 10 | NSE future | market | normal | weekly cut-off in the same instant | 25 Nov |
 | 11 | NSE option | resting limit | at the 200-contract limit | open | 25 Nov |
@@ -351,19 +369,19 @@ Each night: the 5 fresh ideas, plus the 10 rows that have waited longest. Add a 
 | 23 | Currency future | market / exit / limit | normal | open | 25 Nov |
 | 24 | Currency future | market | normal | weekly cut-off in the same instant | 25 Nov |
 | 25 | Currency option (thin) | limit, remainder | normal | open | 25 Nov |
-| 26 | Currency any | any | normal | last day after 12:30 | 26 Nov |
+| 26 | Currency any | any | normal | last day after 12:30 | 2 Dec |
 | 27 | Currency any | any | segment switched off | open | 26 Nov |
 | 28 | Crypto perpetual | market / exit / limit | normal | open | 25 Nov |
-| 29 | Crypto perpetual | thousands of resting limits | normal | open | 26 Nov (by the daily check's own attack only) |
+| 29 | Crypto perpetual | thousands of resting limits | normal | open | 2 Dec |
 | 30 | Crypto perpetual | resting stop + limit | normal | feed silent, then a gap | 25 Nov |
 | 31 | Crypto perpetual | leverage 1x then highest | normal | open | 26 Nov |
-| 32 | Crypto option | market / limit | normal | expiry time, delisting | 25 Nov |
-| 33 | Crypto any | market | normal | weekly cut-off in the same instant | 21 Nov |
-| 34 | Crypto any | any | carried position after a cut-off | open | 25 Nov |
+| 32 | Crypto option | market / limit | normal | expiry time, delisting | 2 Dec (expiry; delisting not attacked) |
+| 33 | Crypto any | market | normal | weekly cut-off in the same instant | 2 Dec |
+| 34 | Crypto any | any | carried position after a cut-off | open | 2 Dec |
 | 35 | Forex | market / exit / limit | normal | open | 25 Nov |
 | 36 | Forex | resting stop + limit | normal | feed silent, then a gap | 25 Nov |
-| 37 | Forex | leverage mix | normal | open | 21 Nov |
-| 38 | Forex | any | normal | weekend / Monday opening | 25 Nov |
+| 37 | Forex | leverage mix | normal | open | 2 Dec |
+| 38 | Forex | any | normal | weekend / Monday opening | 2 Dec |
 | 39 | Forex | any | conversion rate missing | open | 26 Nov (rate remembered; a rate never seen: not attacked) |
 | 40 | Global | market / exit / limit | normal | open | 25 Nov |
 | 41 | Global | resting stop + limit | normal | feed silent, then a gap | 25 Nov |
@@ -371,30 +389,30 @@ Each night: the 5 fresh ideas, plus the 10 rows that have waited longest. Add a 
 | 43 | Global | stop-loss + position | account deleted | open | 26 Nov |
 | 44 | Global | any | first login, password not yet changed | open | 26 Nov |
 | 45 | any | any | short of margin in the weekly grace time | Monday before noon | 25 Nov |
-| 46 | any | bought option | carried over a cut-off at a profit | open | 21 Nov |
+| 46 | any | bought option | carried over a cut-off at a profit | open | 2 Dec |
 | 47 | any | exit bigger than the position | segment switched off | open | 26 Nov |
 | 48 | any | any | options-only-until-flat account | open | 26 Nov |
-| 49 | any | order above the exchange position limit, several resting | normal | open | 26 Nov (by the daily check's own attack only) |
+| 49 | any | order above the exchange position limit, several resting | normal | open | 2 Dec |
 | 50 | any | intraday and overnight mixed at the fill | normal | open | 26 Nov |
 | 51 | any | automatic square-off | normal | first seconds of a session / feed silent | 25 Nov |
-| 52 | any | two logins of one account at once | normal | open | 21 Nov |
-| 53 | Crypto / Forex | any | normal | contract list missing after a restart | 26 Nov |
+| 52 | any | two logins of one account at once | normal | open | 2 Dec |
+| 53 | Crypto / Forex | any | normal | contract list missing after a restart | 2 Dec |
 | 54 | Crypto / Forex / Global | market | normal | book messages stalled, price messages flowing | 26 Nov |
-| 55 | any (visitor) | request with a slow body | no login | open | 26 Nov (by the daily check's own attack only) |
-| 56 | any (visitor) | price-socket message flood | no login | open | 26 Nov (by the daily check's own attack only) |
+| 55 | any (visitor) | request with a slow body | no login | open | 2 Dec (by hand: one odd 29.5 s sample on a loaded machine, not repeated; the daily check's own attack passed) |
+| 56 | any (visitor) | price-socket message flood | no login | open | 2 Dec (by hand: the script hung on a loaded machine; the daily check's own attack passed) |
 | 57 | Currency / stock / MCX | Exit and Master square-off of more than 500 lots | normal | open | 26 Nov |
 | 58 | Crypto / Forex / Global | add / reduce / flip | position opened above 50x before the cap | open | 26 Nov |
-| 59 | Master page | any address / spelling | visitor, user, dead Master logins | any | 21 Nov |
-| 60 | any | stop + target + Exit at the same instant (Stop-loss / Target sheet) | normal | open | 21 Nov |
-| 61 | MCX / NSE future (thin) | market, held to expiry | normal | one side of the book empty at expiry | 21 Nov |
+| 59 | Master page | any address / spelling | visitor, user, dead Master logins | any | 2 Dec |
+| 60 | any | stop + target + Exit at the same instant (Stop-loss / Target sheet) | normal | open | 2 Dec |
+| 61 | MCX / NSE future (thin) | market, held to expiry | normal | one side of the book empty at expiry | 2 Dec |
 | 62 | any | stop / target that only closes | Available Balance below zero (also weekly grace) | open | 25 Nov |
-| 63 | any (user) | own Excel / report several at once | normal, thousands of trades | open | 21 Nov |
-| 64 | any (user) | wrong current password in the change-password box | logged in | any | 21 Nov |
-| 65 | Crypto | market | normal | Sunday 23:59:57 to the cut-off run (fills held) | 21 Nov |
-| 66 | any | automatic square-off / margin call / intraday square-off | normal | feed down, silent, just back | 21 Nov |
-| 67 | bought option (NSE / BSE / MCX / Currency) + Crypto | automatic square-off | normal | restart, contract list not loaded | 21 Nov |
-| 68 | any expiring | settlement | normal | feed down at the expiry moment / underlying without a price | 21 Nov |
-| 69 | any | position held over a close | normal | first seconds of a session: closing price until the first price (value, Available, square-off, weekly figure) | 25 Nov |
+| 63 | any (user) | own Excel / report several at once | normal, thousands of trades | open | 2 Dec |
+| 64 | any (user) | wrong current password in the change-password box | logged in | any | 2 Dec |
+| 65 | Crypto | market | normal | Sunday 23:59:57 to the cut-off run (fills held) | 2 Dec |
+| 66 | any | automatic square-off / margin call / intraday square-off | normal | feed down, silent, just back | 2 Dec |
+| 67 | bought option (NSE / BSE / MCX / Currency) + Crypto | automatic square-off | normal | restart, contract list not loaded | 2 Dec |
+| 68 | any expiring | settlement | normal | feed down at the expiry moment / underlying without a price | 2 Dec |
+| 69 | any | position held over a close | normal | first seconds of a session: closing price until the first price (value, Available, square-off, weekly figure) | 2 Dec |
 | 70 | NSE / BSE / MCX | any trade | first trade of the day | margin recorder asking the calculator | 25 Nov |
 | 71 | Crypto | Master's Reconnect twice / during the automatic rebuild | - | connection dropping | 25 Nov |
 | 72 | any (visitor, user) | Pulse row opening the future, Other expiries, Options | visitor / normal | any | 25 Nov |
@@ -403,23 +421,29 @@ Each night: the 5 fresh ideas, plus the 10 rows that have waited longest. Add a 
 | 75 | Master page | account deleted, its number given to the next (Shadow Book peak margin) | deleted | any | 25 Nov |
 | 76 | Crypto option | market | normal | one side of the book empty; right after a reconnect | 25 Nov |
 | 77 | Crypto any | any | normal | contract left the list while still subscribed, then a reconnect | 25 Nov |
-| 78 | any | resting stop / target for the whole position | auto square-off takes part of it | open | 25 Nov |
-| 79 | any | stop-loss bigger than the visible book | normal | thin book | 25 Nov |
+| 78 | any | resting stop / target for the whole position | auto square-off takes part of it | open | 2 Dec |
+| 79 | any | stop-loss bigger than the visible book | normal | thin book | 2 Dec |
 | 80 | any | hedged account (two contracts) | normal | first seconds of a session, one leg priced | 25 Nov |
 | 81 | Crypto perpetual | resting stop | normal | price message before book message | 25 Nov |
 | 82 | Masters | deposit / withdraw / new user / stock change fired at the same instant | master, owner | any | 26 Nov |
 | 83 | Masters / owner | coins moved at the instant of that user's own fill | normal | open | 26 Nov |
 | 84 | Masters / owner | delete a user as his order fills | normal | open | 26 Nov |
-| 85 | any (thin) | stop-loss AND target on one position, one of them filled in part | normal | open | 26 Nov |
+| 85 | any (thin) | stop-loss AND target on one position, one of them filled in part | normal | open | 2 Dec |
 | 86 | any (thin) | Master's / master's Square off: part or nothing can be closed, user has a stop | normal | open | 26 Nov |
 | 87 | NSE / MCX two contracts | none (the margin pass) | hedged, or two losers | first 30 s of a session | 26 Nov |
 | 88 | Masters | a master's users all on one side, 10% step | master's stock 0 | open | 26 Nov |
 | 89 | any | master's user deleted in the running week | deleted | real Sunday cut-off | 26 Nov |
 | 90 | Currency future | expiry | normal | spot-rate connection not up at 12:30 | 26 Nov |
 | 91 | Masters pages | names / notes with markup; another book's user by number on every master address | master, owner, user, visitor | any | 26 Nov |
+| 92 | every market | stop / target / oversized exit / opposite order resting; own part-sale, rebuild, flip | normal | open | 2 Dec |
+| 93 | Masters | withdrawals fired together from a user with a losing position | master | open | 2 Dec |
+| 94 | any | flip with the old position's stop and target resting | normal | open | 2 Dec (fix waiting) |
+| 95 | any (thin) | margin call with a stop and a target resting | normal | gap, thin book | 2 Dec (fix waiting) |
+| 96 | any expiring | expiry commission (future, option in the money, worthless option, master's book) | normal | expiry | 2 Dec |
 
-Next in line (oldest), written 26 Nov: 8, 33, 37, 46, 52, 59, 60, 61, 63 to 68 (all 21 Nov), then 20 Nov's 29, 49, 55, 56
-(only by the daily check since). Rows 15, 27, 47, 48 need `PT_ACCESS_ALL=0`.
+Next in line (oldest), written 2 Dec: 1 to 6, 10 to 14, 16, 17, 19, 20, 22 to 25, 28, 30, 35, 36, 40 to 42, 45, 51, 62, 70 to
+77, 80, 81 (all 25 Nov), then the 26 Nov rows. Rows 55 and 56 by hand on a QUIET machine (see their notes). Rows 15,
+27, 47, 48 need `PT_ACCESS_ALL=0`.
 
 ## Nightly rotations (so the next night knows where to go on)
 - Technology alarm: job stopped (19 Nov), disk low (20 Nov), backup bad (21 Nov), domain renewal (25 Nov) → next: job stopped → disk low → backup bad. 26 Nov: job stopped → next: disk low → backup bad → domain renewal.
@@ -474,6 +498,27 @@ Next in line (oldest), written 26 Nov: 8, 33, 37, 46, 52, 59, 60, 61, 63 to 68 (
 - No nightly audit ran on 22, 23 and 24 Nov (no entry, no commit): the Sunday restore drill was run on 25 Nov
   instead; the 300-user load test was not run that week.
 
+- 2 Dec 2026 (no audit ran from 27 Nov to 1 Dec; the restore drill and the 300-user test owed from Sunday 29 Nov
+  were run tonight; next both on Sunday night 6 Dec). Alarm: disk low → next: backup bad → domain renewal → job
+  stopped. P6: contract list not loaded → next: slow. U3: the Master's maintenance notice (the Monday 9:15 reminder
+  was NOT reached and is owed) → next: weekly settlement, shortfall, liquidation, and the Monday 9:15 reminder.
+  Load (quiet machine, 2 processors): 100 users: screens 68 ms, orders 93 ms median (95% under 805 / 745 ms), 52 a
+  second, no server error. 300 users for 90 s: LOAD RESULT OK, no server error, no failed screen, 1,077 orders
+  filled, screens 2.8 s, orders 4.1 s median on this small machine (no earlier figure to compare).
+  Commission settings used: 0.031 / 0.19 / 9 / 0.058 / 0.0066 / 41 / 0.07, MCX futures 0.014 (method: PT_FAKE_NOW
+  restarts on ONE database: Thursday 11:00 → expiry afternoon → Saturday → Monday 9:15:00 → sources killed; never
+  two servers on one data folder). MCX options ARE listed on the copy now.
+  UI studied: Master Shadow Book, Performance, dashboard filters, Masters section, master's page; user Pulse,
+  Market, chains, tickets, P&L, Account, pop-ups, login pages, the new brand → next: Master Users + user panel,
+  Weekly Settlement, Settings; user Watchlist, Positions, Ledger, Order Book cards, SL / Target sheet, install banner.
+  Security deep area: the code since 26 Nov (stop follows the position, Square off order, expiry commission), a
+  master's withdrawal against a losing position, a second owner login → next: rows 55 / 56 and the visitor price
+  socket by hand on a quiet machine; order races at the expiry minute itself (rows 9, 20, 21, 51, 73).
+  Risk, next night: calendar spreads in the opening seconds, rows 51 and 80 by hand, the hard moves through the
+  screens (pop-ups); the in-process harness of tonight is worth keeping in tools/selftest.
+  Method: five officers as agents, each in its own worktree and isolated copy; the browser check's Stop-loss /
+  Target comparison failed once on a loaded machine (the known timing flake of 24 Nov).
+
 ## What confuses a new user (started 19 Nov 2026; work down it)
 1. No Stop-loss or Target button on a position (the way is Add → SELL → Stop-loss), and the position card does not
    show that a stop or target is resting.
@@ -511,6 +556,11 @@ Next in line (oldest), written 26 Nov: 8, 33, 37, 46, 52, 59, 60, 61, 63 to 68 (
 29. (26 Nov) A master's user is told "ask your admin" / "contact your trainer"; his master is neither word.
 30. (26 Nov) Master's page: a minus typed in the amount box and "Deposit" pressed deposits the amount; "You hold
     1,000,000.00 coins" beside "10,00,000" on the card above it (item 8 again).
+31. (2 Dec) Nobody is told that his contract expired and was settled unless the app is open; he finds ledger lines.
+32. (2 Dec) The Ledger at 360 breaks contract names inside the word ("NIFTY26DEC243 / 00CE").
+33. (2 Dec) The index's own sheet still looks like a ticket until BUY is pressed.
+Answered 2 Dec: items 15 and 26 (the Stop-loss sheet starts empty since 26 Nov); item 27 in part (a frozen user now
+reads "Account frozen — contact your trainer").
 Answered 25 Nov: items 1 and 17 (the card shows the resting stop and target); item 2 in part (four messages, and
 they no longer block the buttons under them).
 Answered: item 1 first half (button, 20 Nov) and item 10 (Order Book cards on a phone, 20 Nov); "a stop-loss for
@@ -518,6 +568,208 @@ one's own position refused with 'need ₹0.00' while short of margin" was fixed 
 All of these are layout or feature changes: under "Waiting for the owner".
 
 ## Findings
+
+### 2026-12-02 (officers' nightly audit, night of 1 → 2 Dec; the first since 26 Nov) — no loophole; five display faults fixed and live; two stop-loss faults wait on `security-fix/2026-12-02`
+Self-test at the start (main 45abba3): safety check 329 / 0, browser check 325 / 0, Masters check 92 / 0, weekly
+simulation 6892 / 0, no server error. No nightly audit ran from 27 Nov to 1 Dec (no entry, no commit). Everything
+after f33d7a4 counted as "recent": the stop that follows the position down, Square off cancelling waiting orders
+only after the close, the look-only owner panel, the empty Stop-loss sheet, the owner's page without idle log-out,
+the daily check's clean-up, the commission on expiry settlement, the price strips, the new brand. Five officers'
+agents worked side by side, each in its own worktree and isolated copy; the coordinator ran the load tests on a
+quiet machine before they started, merged, wrote one daily check, ran the gates and had the result reviewed. The
+log's "Waiting for the owner" was corrected (the three items of `security-fix/2026-11-26` are live since 26 Nov
+08:27; the Stop-loss sheet and the master's limit are answered).
+
+#### Technology
+- T1: fresh copy answers after 2.2 s, 0 tracebacks, /healthz 200, all nine jobs beating, today's backup passes its
+  check. Alarm of the night DISK LOW (in-process, the real watchdog loop, clock moved, disk figure forced): 9% free
+  → ONE message in plain words, Site health shows the same figure, /healthz stays 200, the next message exactly 6
+  h later, under 200 MB told at once, an unreadable disk figure → no message and the loop goes on. There is no
+  "disk has room again" message (Waiting list). Forced restart in mid-trading (8 accounts, 7 contracts in all
+  seven markets, a test cut-off with 56 carried positions before, owner's coin gifts running; `kill -9` after
+  1,174 answered orders): answering 1.1 s after the restart; all 1,174 answered orders in the books as answered,
+  46 in flight booked whole, none doubled, positions = sums of trades, every ledger ends at the coins, integrity
+  and foreign keys clean.
+- T2 (coordinator, quiet machine, fresh copy): 100 users 60 s: LOAD RESULT OK, 618 orders filled, none refused,
+  no server error, safety check after the load 329 / 0; screens 68 ms, orders 93 ms median, 52 a second (26 Nov:
+  73 / 152 on another slow machine). Not more than double.
+- T3 (owed from Sunday 29 Nov): **RESTORE 59 passed, 0 failed** from the encrypted copy alone. 300 users for 90 s
+  (coordinator, quiet machine): **LOAD RESULT OK**, no server error, no failed screen or dropped socket, 1,077
+  orders filled, safety check after it 329 / 0; medians 2.8 s (screens) and 4.1 s (orders) on this 2-processor
+  machine, 60 requests a second: it holds, slowly; no earlier figure in the log to compare.
+- T4: nothing since 26 Nov changes the database, the packages or the environment settings; new are the address
+  /favicon.ico and files under static/brand and pwa. **Proven on a database made by the code of be2ebd9** (6 users,
+  34 orders in 5 markets, a test cut-off with 25 carried positions, a frozen user, two accounts deleted the old
+  way): tonight's code starts on it in 1.5 s, 0 tracebacks, every old row identical, old logins work, ten Master
+  screens and both Excel files answer, safety check on it 328 / 0. Noted for the first time: requirements.txt
+  gives lowest versions only, so every deploy installs the newest of each package (tonight's newest all passed, on
+  Python 3.13; the hosting image is 3.12): Waiting list.
+- T5: backup after the heavy run: all 12 tables, same row counts, every account, integrity clean, passwords only as
+  hashes; pruning keeps exactly the 14 newest, today's among them; a half-written backup is set aside with ONE
+  message and redone (`.bad` files are never pruned); the encrypted copy opens with its password byte for byte and
+  with nothing else (wrong, empty, a space added, one bit changed). Growth: orders largest, about 0.7 KB per fill
+  all told; nothing prunes (known).
+- kite_reactor_check: KITE-REACTOR OK. pip-audit: the same three reports in the one library the price-feed client
+  pins, nothing new. Secrets: 450 commits of every branch scanned: none (fake local values and placeholders only).
+
+#### Security
+- **No loophole found. Nothing lets a user reach or damage another account, nothing lets a visitor change data.**
+- Fresh ideas, tried for real: (1) the stop that follows the position (`_trim_exits`) in all seven markets: 4 lots
+  with a target (4), a stop (4), an oversized target (6, with margin for 2) and an opposite buy (2); a 1-lot sale
+  cut only the two same-side exits without margin (4 → 3), the margin-bearing and opposite orders untouched;
+  rebuild to 8 and flip with SELL 9: never a position without margin; ledger an unbroken chain, trades = balance
+  change to the paisa in every market. (2) The empty Stop-loss sheet against the server: missing / null / 0 /
+  negative / text / list / 1e-9 / wrong-side / huge triggers all refused in plain words, position intact. (3) The
+  Master's square-off racing the user's stop, target, a far buy and five market orders (6 rounds each in Crypto,
+  MCX, Forex): never a position without margin, no order left after the close. (4) A master's withdrawal from a
+  user holding a losing 300-lot BTC position: capped at the free balance (153,845 of 200,000); twelve withdrawals
+  of 60% at once: one goes through, stock + coins with users = given. (5) A second owner login against a master:
+  nothing. (6) Path tricks on /favicon.ico and the brand files: all 404. (7) Forged logins (no signature, wrong
+  key, the old built-in key) to escape the idle rule: 401.
+- Sweep rows by hand: 8 (NSE feed down: all refused, after the reconnect filled at the new book 24,336.75, never
+  the old 24,338.2), 29 (520 far limits → 500 kept), 33 / 65 (30 crypto orders around a cut-off: books exact), 37,
+  46, 49, 52, 59, 60, 63, 64; 55 and 56 were tried but are NOT conclusive (the slow-body test gave one sample of
+  29.5 s among seven of 23 ms and could not be repeated on the loaded machine; the visitor price-socket script
+  hung): the daily check's own attacks on both passed in every run tonight; by hand on a quiet machine next night.
+- Outside attacker: 118 addresses, 263 calls: every owner's address refuses a visitor (401), a user and a master
+  (403); every master's address refuses a visitor, a user and the owner; only the public pages, /healthz, the
+  public price data and the underlyings list answer a visitor. Login: throttled after 5 tries, the same words for
+  unknown, known and deleted names, logged-out and password-changed logins dead, the second step cannot be skipped
+  (8 wrong codes → locked). Headers: no framing, nosniff, cookie HttpOnly + Secure + SameSite.
+- All seven markets traded and attacked by hand; the daily check's proven attacks 329 / 0 at the start.
+- **Past rule without a check on the real site, check added (coordinator):** the owner's rule of 26 Nov (a stop
+  follows the position down) had checks in the simulation only. New in the daily check, every market:
+  `_follow_down`. Proven to bite: with the rule switched off it fails in all seven markets (330 / 7).
+- Seen, not a hole: the master's coins box takes `true` or "1e5" as an amount (Waiting list).
+
+#### Accounts
+- Method: one database through four server starts (prices paused for every comparison): seven accounts (owner's
+  u1, u2, one without trades, one frozen after trading, one deleted after trading; a master at 40% with two users),
+  35 fills in all seven markets, coins in and out; the clock at the BANKNIFTY expiry afternoon (seven positions
+  settle); a test cut-off (13 carried) and six more trades; the clock past every other expiry (NIFTY, SENSEX,
+  crude future and options, USDINR, BTC options settle). Own sums from the raw tables. **1,220 comparisons, 0
+  real differences**, 0 tracebacks.
+- Commission by hand, settings 0.031 / 0.19 / 9 / 0.058 / 0.0066 / 41 / 0.07, MCX futures 0.014: every trade equal
+  to the paisa. **Expiry commission (new):** BANKNIFTY future 52,312.87 × 35 × 0.031% + 9 = 576.59; 51800 call in
+  the money 512.87 × 70 × 0.19% + 9 = 77.21; worthless call and put 9.00 each; crude future 5,825 × 100 × 0.014% +
+  9 = 90.55; worthless BTC call 0 and no line. Each once in the trade, once in the ledger, inside the week's
+  Commission, Net P&L (Settlement), every Excel file and the master's weekly record; never the auto square-off
+  charge (which was not exercised tonight: no square-off happened in this run).
+- One story: Master row, Weekly (running and final), All Time = finished week + running week (with expiries on both
+  sides of the cut-off), user Excel (all time, this week, the three single statements), all-users Excel, Master
+  summary Excel (no master's user; "deleted" / "frozen" right), every ledger without a gap. Owed from 26 Nov and
+  done: Shadow Book totals by own arithmetic; dashboard Daily / Weekly / Monthly / All Time on the real clock (u1
+  −956.07 = −7.90 + 1,805.32 − 2,753.49; all accounts were created that day, so no midnight was crossed).
+- Master's book: 2,980,000 + 2,020,000 = 5,000,000; finished week: −1,660.35 + 2,482.15 = 821.80 = 328.72 + 493.08.
+- **Check added (daily check, books, read only):** the commission of every expiry settlement of the last 10 days is
+  in the ledger once.
+- Not tested: the auto square-off charge; Daily / Monthly across a real midnight; segment switched off.
+
+#### Price
+- P1, all seven markets (hours enforced): market BUY at the offer, SELL at the bid of that moment, a BUY limit above
+  the market at the offer, one under the bid rests: 35 of 35. Saturday: six markets refuse in plain words with
+  the opening time, Crypto fills. Monday 9:15:00: "the market has just opened, try again in a second". The trimmed
+  stop (BTC, 3 → 2 lots) sold 2 at 73,152.75 after a 2% drop (trigger 74,051): the live book, account flat.
+- P2 weekend restart: no position at zero, one closing price on user screen, Live Positions, Shadow Book and Excel,
+  no "feed down", P&L identical 45 s later. P3: carried at exactly the closing price, average kept, new week at 0.
+- P4: BANKNIFTY at the index 52,312.87 (own book 52,325), NIFTY 24,293.07 (24,320.35), SENSEX 79,794.96 (79,884.55);
+  options index − strike or 0; crude long at bid 5,818, short at ask 5,820; crude call 121 = middle 5,821 − 5,700;
+  the expired contract refused and gone from search, lists and chain dates. USDINR again at its own closing price
+  because the spot-rate connection was not up yet (the item waiting since 26 Nov).
+- P5: BTC factor = 0.001 × the crypto dollar rate; EURUSD and US500 the forex dollar rate; same on three screens.
+- P6 CONTRACT LIST NOT LOADED (restart with the crypto and forex sources unreachable): positions keep price and
+  rupee factor, order and Exit refused, Indian markets trade, both Excel files build; lists back 35 s after one
+  Reconnect and orders fill at the live bid. The simulated NSE / MCX list cannot be unloaded.
+- Rows 7, 26, 32 (expiry only), 34, 38, 53, 69. Not attacked: 9 at the minute itself, 42, 54.
+
+#### UI
+- N2, used for real (browser at 412 / 1440 and by API): the new brand (both logo images on their own background on
+  the user app, both login pages, the owner's and the master's page; favicon, five icons, home-screen name; all 17
+  Excel sheets titled "limeFX — …" with navy headers); both price strips move steadily, stop under the mouse and
+  follow a drag; the Stop-loss sheet starts empty, sends nothing without a price and says what to enter; "Reduced
+  to 1 lot — you closed part of the position" on both resting orders; the look-only owner panel; idle log-out
+  (owner stays, master out after 30 minutes); expiry commission lines on the Ledger at 412 and 360.
+- About 800 screenshots at 1440 / 412 / 360 / 820, dark and light, all measured by script (width, "undefined / NaN",
+  cut text, contrast, tap size), about 150 read by eye. No script error, nothing wider than the phone.
+- **FAULT, FIXED, live: the owner's panel for a master's user showed Realised 0 and Commission 0** on Daily / Weekly
+  / Monthly whatever he had traded (he had paid 365 that week), and All Time left out his finished weeks (the
+  panel found no row for him: he is not in the owner's own list). It now reads his row and period figures from his
+  master's book. Display only. Check: Masters click-through. On the owner's page only, since 25 Nov.
+- **FAULT, FIXED, live: light theme, text too pale to read:** the at-the-money strike (amber on near-white, 1.5 to
+  1), the market-depth prices (2.2 / 2.35 to 1), the "Not activated" heading and box. Darker shades of the same
+  hue, at least 3 to 1; dark theme unchanged. Check: site_check.
+- **FAULT, FIXED, live: "$ USD" on the crypto order sheet and list broke over two lines.** Check: site_check.
+- Left to the owner (brand colours): lime on pale lime / white for selected buttons and links in the light theme.
+
+#### Risk (50x cap; 1,000,000 coins, 80% used; 26 Nov in brackets)
+- In-process (the real engine, a throw-away database, planted prices). 102 hard moves, seven markets: 42 futures
+  (3 / 5 / 10%, gap and 20-step slide), 30 sold options, 30 bought options: warning, then shortfall, then
+  square-off, only the lots needed, nobody short after the pass, a bought option never touched, the charge once
+  per system order (0 mismatches). Net Balance after a 10% gap, future: NSE +458,524 (+413,056), BSE +357,510
+  (+488,618), MCX +358,538 (+336,496; sizes differ), Currency −1,675,653 (−1,675,653), Crypto −3,033,422
+  (−3,033,422), Forex −2,998,366 (−3,001,229), Global −2,998,841 (−2,980,812). Unchanged: about 1.7 times the
+  coins below zero in Currency, about 3 times in Crypto / Forex / Global on a gap; a slide of the same 10% ends
+  above zero everywhere.
+- Worst loser first with THREE losers (owed), four mixes: worst first, only the lots needed, then the next worst.
+- The new code, 14 runs: after the user's own part-sale stop and target are cut to the lots left; thin book (stop 7
+  + target 7, buyers for 2): never short in five markets.
+- **FAULT, fix WAITING (branch item 1): a flip left the old position's stop and target resting** (long 10, 15 sold:
+  short 5, then 15, then 25; seven markets, mirrored for a short). No coins gained (margin at each fill). Possible
+  on live for as long as stops have existed. Check on the branch: weekly_sim "flip (…)" (6).
+- **FAULT, fix WAITING (branch item 2): a margin call cancelled the user's stop and target before closing anything**
+  (12 crude lots, an 8.5% gap, buyers for 3 a pass: 5 lots left open with neither order; USDINR 137 of 333).
+  Needs a gap deep enough for a margin call AND a thin book. Check on the branch: weekly_sim "margin call (…)" (13).
+- R2: opening gap (NSE, MCX, Currency: closing price until the first price, order refused in that second); weekly
+  cut-off (Crypto, Forex: warning, 9:16 reminder, nothing before noon, at 12:00:30 only the lots needed); expiry
+  (ordinary commission 1,425.60 = 0.02% of 7,128,000, margin freed first: it cannot leave the account short of
+  margin); intraday square-off on a thin book: 4 of 10, retried each minute until flat, no charge, but stop and
+  target are cancelled at the first pass and the message says "squared off" with 6 lots open (Waiting list).
+- R3, largest position for 1,000,000 coins: NSE 7.2x, BSE 8.0x, crude 8.1x, gold 7.8x, silver 5.5x, Currency 33x,
+  Crypto / Forex / Global about 50x. Ten accounts on one side of a thin book: all covered after six passes, a
+  bystander's position and stop untouched. Rows 61, 66, 67, 68, 78, 79, 85; row 86 by the simulation only.
+- Checks (live): weekly_sim "no long: …" (3), "three losers: …" (3).
+
+#### User experience
+- A brand-new user on a 412 phone from the visitor page to logging in again: every step under 2 s (slowest 1.6),
+  no dead end. Refusals read: lots, fraction, text, freeze quantity, limit missing, stop on the wrong side,
+  unknown contract, not activated, 500 pending orders, feed down in four markets, frozen (in the app and at
+  login), market shut in four Indian markets, expired contract: all plain, nothing reworded. Not reached: the
+  illiquid refusal, "not enough coins" itself (the lots limit answers first), the Monday 9:15 reminder.
+- **FAULT, FIXED, live: the Master's notice to every user came up only 20 s after the app was opened** (the first
+  look ran before the app knew who was logged in), so a short visit never showed it. It looks again every 1.5 s
+  until the login is known. Check: site_check. As old as the notice.
+- Confusion list: 15 and 26 answered, 27 in part; new 31 to 33.
+
+#### Compliance (housekeeping, not a legal opinion)
+- C1: 118 addresses, 291 calls by those who may not: all 401 / 403; the second step cannot be skipped by the owner, a
+  second owner login or a master; cookie HttpOnly, SameSite, Secure on https. Idle log-out as decided on 26 Nov
+  (real browser, clock moved): the owner's page open after 31 minutes and five hours; a master's out after 31 idle
+  minutes, on the server too, his other login untouched; Log out and a password change end logins. **Check added**
+  (the decision had none): Masters click-through. To know: the master's 30-minute rule lives in his page only.
+  Passwords: slow one-way hashes; none of 15 passwords, no hash, no secret in 576 answers, the server output, the
+  errors file, the activity record or the backup; the two-step secret readable in the database (known).
+- C2: 19 actions of the owner and of a master each leave a line (what, from → to, no password). No line: logins
+  and log-outs of owner and master, a wrong password at the Master login, backup and Excel downloads, own password
+  changes, a refused action (known list, extended).
+- C3 / C4: nothing of another account on a user's eleven screens or his Excel; a deleted account cannot log in (its
+  row keeps name and hash: known). Charge shown before the order = charged = ledger line in all seven markets;
+  the expiry commission is stated nowhere before it happens (Waiting list); no plain sentence that trading is in
+  coins (known); nothing promises profit; no provider name in any page, manifest, file name, Excel or the report.
+  Whether the business is within the law is for the owner's lawyer and accountant.
+
+#### Release
+- Independent reviewer (fresh agent; saw only the diff against live, the rules, D and the list of claims; read the
+  server code the new page code calls): **APPROVED, no blocker.** Remarks for later: the notice's retry starts a new
+  chain of timers at every 20 s poll on the login screen (harmless); the owner's panel of a master's user makes
+  two more calls per refresh (cache them, and compare the open panel after the wait); a crash inside the new
+  daily check would show as "the check itself ran to the end" (existing pattern); the expiry check matches the
+  contract name by text.
+- Held by the officers before the review: the two Risk fixes (they change what happens to a user's own order).
+- The UI officer's first version of the panel fix put "NaN" on the owner's Users tab; eight browser checks caught
+  it before it left his folder; corrected in the same commit.
+- Not tested: rows 55 / 56 and the visitor price socket by hand (loaded machine); the Monday 9:15 reminder on a
+  screen; the auto square-off charge by hand; hard moves through the screens; a machine crash (as opposed to a
+  killed process); the real off-server send; the hosting's Python 3.12; MCX-option gaps; a missing NSE / MCX list.
 
 ### 2026-11-26 (officers' nightly audit, night of 25 → 26 Nov) — one coins-from-nothing loophole in the new Masters feature (two coin movements at the same instant) closed and live with seven faults; three changes wait on `security-fix/2026-11-26`
 Self-test at the start (main 98ace60): safety check 325 / 0, browser check 318 / 0, weekly simulation 6842 / 0, no
@@ -2223,6 +2475,15 @@ PART 2, the hunt
   25 round trips, cross-account access.
 
 ## Ideas tried that led nowhere
+- 2 Dec 2026: using the stop that follows the position to free margin, keep a bigger order without margin, or cut
+  another contract's or the other side's order (seven markets: only same-side exits no bigger than the old
+  position and without margin are cut); a missing / zero / text trigger sent to the server (refused, position
+  intact); the Master's square-off racing the user's own orders (18 rounds, never a position without margin); a
+  second owner login acting on a master; twelve master's withdrawals at once from a user with a losing position
+  (one goes through, capped at the free balance); path tricks on the icon and brand files (all 404); the expiry
+  commission pushing an account short (margin is freed first); two partial exits adding up to more than the
+  position; a crowd on a thin book hurting a bystander; kill -9 in the middle of writes with coin gifts running;
+  a later-dated backup pushing today's out; the second step skipped on the live feed setting.
 - Masters, 26 Nov 2026: every /api/master address as visitor, user and owner, every /api/admin address and price-feed
   button as a master, another book's user by number on all five per-user addresses (seven kinds of account): all
   refused, nothing leaked; a master trading with his stock; the name of a master or of a deleted account at the

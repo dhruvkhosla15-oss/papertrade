@@ -770,6 +770,10 @@ log's "Waiting for the owner" was corrected (the three items of `security-fix/20
 - Not tested: rows 55 / 56 and the visitor price socket by hand (loaded machine); the Monday 9:15 reminder on a
   screen; the auto square-off charge by hand; hard moves through the screens; a machine crash (as opposed to a
   killed process); the real off-server send; the hosting's Python 3.12; MCX-option gaps; a missing NSE / MCX list.
+- Final gates, twice in a row on the code pushed (the second run on exactly the pushed tree but for this line):
+  safety check 337 / 0, browser check 328 / 0, Masters check 92 / 0, no server error, weekly simulation 6898 / 0,
+  both times; Masters click-through on a fresh copy 33 / 0. The log and the report were read for provider names
+  and secrets by the coordinator only (the reviewer saw the code diff, not these two texts).
 
 ### 2026-11-26 (officers' nightly audit, night of 25 → 26 Nov) — one coins-from-nothing loophole in the new Masters feature (two coin movements at the same instant) closed and live with seven faults; three changes wait on `security-fix/2026-11-26`
 Self-test at the start (main 98ace60): safety check 325 / 0, browser check 318 / 0, weekly simulation 6842 / 0, no

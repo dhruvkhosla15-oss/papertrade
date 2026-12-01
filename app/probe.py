@@ -877,6 +877,49 @@ class Probe:
             await self._set_balance(ub.id, 1_000_000.0)
             await cb.aclose()
 
+    async def _follow_down(self, label, ins, ub):
+        """A stop-loss (or target) resting for the WHOLE position must follow it down when the position gets
+        smaller (owner's rule of 26 Nov 2026: "account should not hold a short position it never asked for").
+        Before that rule a stop for 7 lots kept asking for 7 after part was sold, and later sold more than was
+        held. The rule had checks in the simulation only; on the real site since 2 Dec 2026. On the test
+        account only: buy 2 lots, rest a stop-loss for 2 far below the market, sell 1 lot: the stop must now
+        ask for 1 lot. Everything is cancelled and closed again."""
+        self.area = label
+        if not self._feed_up(ins) or not self.engine.tradable_now(ins):
+            return
+        T = ins.token
+        bid, ask, ltp = self._quote(T)
+        if not (bid and ask and ltp):
+            return
+        band = float(ins.price_band_pct or 0)
+        name = "a resting stop-loss follows the position down when part of it is sold (it never asks for more lots than are held)"
+        cb = self._client(ub)
+        try:
+            await self._flatten(cb); await self._set_balance(ub.id, 5_000_000.0)
+            st, o, d = await self._order(cb, token=T, side="BUY", lots=2)
+            if not (st == 200 and o.get("status") == "FILLED" and o.get("lots") == 2):
+                self.note("stop following the position not tested", f"could not open a 2-lot test position ({d or o.get('reason', '')})"[:150]); return
+            bid = self._quote(T)[0] or bid
+            trig = bid * (0.8 if not band else 1 - band / 100 * 0.9)
+            st, sl, d = await self._order(cb, token=T, side="SELL", lots=2, order_type="SL", trigger_price=round(trig, 6))
+            if not (st == 200 and sl.get("status") == "OPEN"):
+                self.note("stop following the position not tested", f"the stop-loss did not rest ({d or sl.get('reason', '')})"[:150]); return
+            st, o2, d = await self._order(cb, token=T, side="SELL", lots=1)
+            if st == 200 and o2.get("status") == "OPEN":
+                o2 = await self._wait_order(cb, o2["id"]) or o2
+            now = next((x for x in (await self._orders(cb)) or [] if x["id"] == sl["id"]), None)
+            held = sum(p["qty"] for p in (await self._positions(cb)) or [] if p["token"] == T)
+            if not (st == 200 and o2.get("status") == "FILLED") or now is None or now["status"] != "OPEN" or abs(held - ins.lot_size) > 1e-9:
+                self.note("stop following the position inconclusive", "the one-lot sale did not fill, or the stop was reached meanwhile"); return
+            self.ok(name, now.get("lots") == 1, f"holding 1 lot, the stop asks for {now.get('lots')}")
+        finally:
+            try:
+                await self._flatten(cb)
+            except Exception:
+                pass
+            await self._set_balance(ub.id, 1_000_000.0)
+            await cb.aclose()
+
     async def _stream_flood(self, ub):
         """Orders on many contracts nobody is watching. Every such order makes the site stream the contract
         (it needs a live price), even when the order is nonsense and is refused. Without a limit one account
@@ -2330,6 +2373,7 @@ class Probe:
                     await self._shortfall(label, ins, ua)
                     await self._frozen(label, ins, ua)
                     await self._resting_rules(label, ins, ub)
+                    await self._follow_down(label, ins, ub)
                     await self._after_reconnect(label, ins, ua)
                     await self._offline(label, ins, ua)
                     await self._session_open(label, ins, ua)

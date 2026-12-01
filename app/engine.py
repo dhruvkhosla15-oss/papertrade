@@ -1613,8 +1613,19 @@ class Engine:
         """Force-close every open position at the book (what the exchange/broker RMS does), cancel
         resting orders. Positions with no counterparty depth are retried on the next pass."""
         note = f"Liquidated — equity ₹{f['equity']:,.0f} fell below maintenance ₹{f['maintenance']:,.0f}"
+        # Resting orders that block margin (anything that would open a position) are cancelled at once. A
+        # stop-loss or target that only CLOSES a position blocks nothing; it used to be cancelled here as well,
+        # before anything was closed: on a book with too few buyers the margin call sold part (or nothing), the
+        # account was then no longer below its maintenance requirement, and the lots still open had lost their
+        # stop-loss and target (12 crude lots: 5 left open without either; found 2 Dec 2026; the same fault as
+        # the Master's Square off, corrected 26 Nov 2026). Such an order is now cancelled only once its position
+        # is really closed; while part is open it follows the position down (_fill -> _trim_exits).
+        exits = []
         for o in db.query(Order).filter_by(user_id=user.id, status="OPEN").all():
-            o.status = "CANCELLED"; o.margin_blocked = 0.0; o.reason = "Cancelled — margin call"
+            if (o.margin_blocked or 0) > 0:
+                o.status = "CANCELLED"; o.margin_blocked = 0.0; o.reason = "Cancelled — margin call"
+            else:
+                exits.append(o)
         closed, detail, charged = 0, [], 0.0
         for p in db.query(Position).filter_by(user_id=user.id, is_closed=False).all():
             ins = self.feed.instruments.get(p.token)
@@ -1630,6 +1641,7 @@ class Engine:
             order = Order(user_id=user.id, token=p.token, symbol=p.symbol, exchange=p.exchange, side=side,
                           order_type="MARKET", lots=filled // ins.lot_size, qty=filled, status="OPEN")
             db.add(order); db.flush()
+            order._trim_why = "part of the position was squared off (margin call)"
             self._fill(db, user, order, px)
             if order.status == "FILLED":
                 order.reason = f"{note} · {bnote}"; order.fill_price = px; closed += 1
@@ -1637,6 +1649,13 @@ class Engine:
                 n = filled // ins.lot_size
                 detail.append(f"{n} lot{'s' if n != 1 else ''} of {p.symbol} at {_px_words(p.exchange, px)}")
             self._emit(user.id, {"type": "order", "order": self.order_dict(order)})
+        db.flush()
+        for o in exits:
+            # the position this order was to close is gone (or the order never had one): cancelled, with the
+            # words a margin call has always given; an order whose position is still (partly) open stays
+            _p = self._position(db, user.id, o.token)
+            if o.status == "CANCELLED" or (o.status == "OPEN" and (_p is None or not _p.qty)):
+                o.status = "CANCELLED"; o.margin_blocked = 0.0; o.reason = "Cancelled — margin call"
         if closed:
             self._ledger(db, user, 0.0, "LIQUIDATION", note)
             db.commit()

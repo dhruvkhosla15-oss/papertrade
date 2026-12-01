@@ -101,6 +101,8 @@ td:first-child,th:first-child{text-align:left}
 .chain td.illq{opacity:.35}
 .depth{width:100%;font-size:12px}.depth th{font-weight:500;color:var(--mut);padding:2px 4px;border:0}.depth td{padding:3px 4px;border:0}.depth td.b{color:#60a5fa}.depth td.a{color:#f87171}
 .chain .atm td.strike{color:#fbbf24}
+/* light theme (2 Dec 2026): the at-the-money strike, the market-depth prices and the "Not activated" heading kept their dark-theme colours and were too pale to read on a light background */
+:root[data-theme="light"] .chain .atm td.strike{color:#b45309}:root[data-theme="light"] .depth td.b{color:#1d4ed8}:root[data-theme="light"] .depth td.a{color:#dc2626}.warnT{color:#fbbf24}:root[data-theme="light"] .warnT{color:#b45309}:root[data-theme="light"] #oLock{color:#92400e!important}
 .gk{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:8px}
 .gk div{background:var(--bg);border-radius:10px;padding:7px 4px;text-align:center;min-width:0}
 .gk .k{font-size:10px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em}.gk .v{font-weight:700;margin-top:2px;font-size:13px}.gk .s{font-size:10px;color:var(--mut);margin-top:1px;line-height:1.25}
@@ -537,7 +539,7 @@ const cpx=(ex,v)=>v==null?'—':(ex==='CRYPTO'?(inrOn()?'₹':'$'):'')+fmt(cp(ex
 const PXF=['ltp','bid','ask','open','high','low','close'];
 const dsym=(ex,s)=>(ex==='CRYPTO'&&inrOn()&&/USD$/.test(s||''))?s.replace(/USD$/,'INR'):s;   // BTCUSD -> BTCINR in the ₹ view
 function dispTick(t){if(!t||!isCryptoTok(t.token)||!inrOn())return t;const r=cRate();const d={...t};for(const k of PXF)if(d[k]!=null)d[k]=d[k]*r;if(d.bids)d.bids=d.bids.map(x=>[x[0]*r,x[1],x[2]]);if(d.asks)d.asks=d.asks.map(x=>[x[0]*r,x[1],x[2]]);return d;}
-const ccyToggleHtml=()=>`<div class="seg ccyseg" style="flex:0 0 auto;padding:2px"><button data-ccy="INR" class="${CCCY==='INR'?'active':''}" style="padding:4px 12px">₹ INR</button><button data-ccy="USD" class="${CCCY==='USD'?'active':''}" style="padding:4px 12px">$ USD</button></div>`;
+const ccyToggleHtml=()=>`<div class="seg ccyseg" style="flex:0 0 auto;padding:2px"><button data-ccy="INR" class="${CCCY==='INR'?'active':''}" style="padding:4px 12px;white-space:nowrap">₹ INR</button><button data-ccy="USD" class="${CCCY==='USD'?'active':''}" style="padding:4px 12px;white-space:nowrap">$ USD</button></div>`;
 function setCcy(c){CCCY=c;try{localStorage.setItem('lfx_cccy',c)}catch(e){}$$('.ccyseg button').forEach(b=>b.classList.toggle('active',b.dataset.ccy===c));if(typeof renderWatch==='function')renderWatch();if(state.sel)$('#oSym').textContent=dsym(state.sel.exchange,state.sel.symbol);if(state.sel)updateMargin();
   onPrices(Object.values(state.prices).filter(t=>isCryptoTok(t.token)));if(state.chain?.length&&isCryptoTok(state.chain[0].token))renderChainRows();renderPositions();renderOrders();if(state.sel)openSheetPrices(state.sel);loadPulse();}
 function bindCcyToggles(){$$('.ccyseg button').forEach(b=>b.onclick=()=>setCcy(b.dataset.ccy));}
@@ -933,7 +935,7 @@ function accBlocked(ins,side){const a=state.me&&state.me.access;const k=accKey(i
 function accPaint(){const el=$('#oLock');if(!el||!state.sel)return;const m=accBlocked(state.sel,state.side);
   el.innerHTML=m?`🔒 <b>${m}</b><br>You can view prices and charts. To trade, ask your admin to activate it.`:'';el.classList.toggle('hidden',!m);$('#oSubmit').style.opacity=m?'.35':'';}
 function accPop(m){if(document.querySelector('.mpop'))return;const d=document.createElement('div');d.className='mpop';
-  d.innerHTML=`<div class="box"><b style="font-size:16px;color:#fbbf24">Not activated</b><p class="small" style="margin:8px 0 14px;line-height:1.55">${m} You can view prices and charts. To trade, ask your admin to activate it.</p><button style="width:100%">OK</button></div>`;
+  d.innerHTML=`<div class="box"><b class="warnT" style="font-size:16px">Not activated</b><p class="small" style="margin:8px 0 14px;line-height:1.55">${m} You can view prices and charts. To trade, ask your admin to activate it.</p><button style="width:100%">OK</button></div>`;
   d.querySelector('button').onclick=()=>d.remove();document.body.appendChild(d);}
 function renderAccess(){const el=$('#accList'),a=state.me&&state.me.access;if(!el||!a)return;const pill=on=>`<span class="pill ${on?'FILLED':'CANCELLED'}">${on?'ACTIVE':'INACTIVE'}</span>`;
   el.innerHTML=a.rows.map(r=>r.opt?`<div class="plrow"><span><b>${r.name}</b> · Futures</span>${pill(a.on[r.fut])}</div><div class="plrow"><span><b>${r.name}</b> · Options</span>${pill(a.on[r.opt])}</div>`:`<div class="plrow"><span><b>${r.name}</b></span>${pill(a.on[r.fut])}</div>`).join('');}
@@ -1237,7 +1239,9 @@ boot();
         d.querySelector('button').onclick=()=>d.remove();document.body.appendChild(d);}}
     else if(fails>=3){bar.className='maintbar now';bar.innerHTML=`<div><b>Can't reach limeFX</b> — retrying. Check your internet connection.</div>`;}
     else bar.className='maintbar hidden';}
-  function notice(n){if(!n||!n.id||state.guest||!state.me)return;let seen='';try{seen=localStorage.getItem('lfx_notice_seen')||'';}catch(e){}if(seen===n.id||document.querySelector('.mpop'))return;
+  function notice(n,again){if(!n||!n.id||state.guest)return;
+    /* The first look for a notice comes before the app knows who is logged in, and the next one only 20 s later: a user who opened the app for a moment never saw the Master's notice (found 2 Dec 2026). It is looked at again shortly, a few times, until the login is known. */
+    if(!state.me){if((again||0)<8)setTimeout(()=>notice(n,(again||0)+1),1500);return;}let seen='';try{seen=localStorage.getItem('lfx_notice_seen')||'';}catch(e){}if(seen===n.id||document.querySelector('.mpop'))return;
     const esc=t=>String(t).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));const d=document.createElement('div');d.className='mpop';d.innerHTML=`<div class="box"><b style="font-size:16px">${esc(n.title)}</b><p class="small" style="margin:8px 0 14px;line-height:1.55;white-space:pre-line">${esc(n.text)}</p><button style="width:100%">OK</button></div>`;
     d.querySelector('button').onclick=()=>{try{localStorage.setItem('lfx_notice_seen',n.id);}catch(e){}d.remove();};document.body.appendChild(d);}
   async function poll(){try{const r=await fetch('/api/public/maintenance',{cache:'no-store'});if(!r.ok)throw 0;const j=await r.json();m=j.maintenance;fails=0;notice(j.notice);try{localStorage.setItem('lfx_maint',JSON.stringify(m));}catch(e){}}catch(e){fails++;}render();}

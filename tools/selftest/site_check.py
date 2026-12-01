@@ -528,6 +528,69 @@ def ui_block_26nov(br, actx, uctx, ok, near):
     ctx.close()
 
 
+def ui_block_2dec(br, actx, uctx, ok):
+    """UI / user experience officer, 2 Dec 2026. (1) Light theme: the at-the-money strike of the option chain and the
+    prices of the market depth kept their dark-theme colours and were too pale to read on a light background (the
+    strike 1.5 to 1). (2) The "₹ INR | $ USD" switch on a crypto order sheet broke "$ USD" over two lines. (3) The
+    Master's notice to every user came up only 20 seconds after the app was opened (the first look for it ran before
+    the app knew who was logged in), so a short visit never showed it."""
+    A = actx.request
+    CR = r"""(sel) => { const e = [...document.querySelectorAll(sel)].find(x => x.getClientRects().length && x.textContent.trim()); if (!e) return null;
+        const parse = s => { const m = s.match(/rgba?\(([^)]+)\)/); const p = m[1].split(/[, \/]+/).map(Number); return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1]; };
+        const lum = c => { const a = c.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * a[0] + 0.7152 * a[1] + 0.0722 * a[2]; };
+        const layers = []; for (let x = e; x; x = x.parentElement) { const c = parse(getComputedStyle(x).backgroundColor); if (c[3] > 0) { layers.push(c); if (c[3] >= 0.99) break; } }
+        let bg = [255, 255, 255]; for (let i = layers.length - 1; i >= 0; i--) { const c = layers[i]; bg = [0, 1, 2].map(k => c[k] * c[3] + bg[k] * (1 - c[3])); }
+        const fg = parse(getComputedStyle(e).color); const a = lum(fg.slice(0, 3)), b = lum(bg); return Math.round((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) * 100) / 100; }"""
+    ctx = br.new_context(viewport={"width": 412, "height": 900}, service_workers="block"); ctx.add_cookies(uctx.cookies())
+    ctx.add_init_script("try { localStorage.setItem('lfx_theme', 'light'); } catch (e) {}")
+    page = ctx.new_page()
+
+    def until(js, ms=12000):
+        try:
+            page.wait_for_function(js if js.lstrip().startswith(("(", "async")) else "() => (" + js + ")", timeout=ms); return True
+        except Exception:
+            return False
+
+    def close_popups():
+        page.evaluate("() => document.querySelectorAll('.mpop button').forEach(b => { if (b.textContent.trim() === 'OK') b.click(); })")
+    try:
+        # (3) first, on the opening of the app itself
+        A.post(f"{B}/api/admin/notice", data={"title": "Check notice 2 Dec", "text": "A notice from the Master to every user."})
+        t0 = time.time(); page.goto(f"{B}/"); seen = False
+        while time.time() - t0 < 14 and not seen:
+            page.wait_for_timeout(400)
+            seen = page.evaluate("() => [...document.querySelectorAll('.mpop')].some(x => x.innerText.includes('Check notice 2 Dec'))")
+            if not seen:
+                close_popups()          # another pop-up (a weekly settlement, a square-off) is read first; the notice follows it
+        took = time.time() - t0
+        page.evaluate("() => { const p = [...document.querySelectorAll('.mpop')].find(x => x.innerText.includes('Check notice 2 Dec')); if (p) p.querySelector('button').click(); }")
+        page.wait_for_timeout(2500)
+        again = page.evaluate("() => [...document.querySelectorAll('.mpop')].some(x => x.innerText.includes('Check notice 2 Dec'))")
+        ok("User: the Master's notice to every user comes up within a few seconds of opening the app, and not again once OK is pressed", seen and not again, f"seen {seen} after {took:.1f} s, again {again}")
+        A.delete(f"{B}/api/admin/notice"); close_popups()
+        until("typeof state === 'object' && !!state.me && typeof openChain === 'function'")
+        page.evaluate("() => { showTab('market'); document.querySelector('#segOpt').click(); openChain('NFO', 'NIFTY'); }")
+        until("!!document.querySelector('#chainTbl .atm td.strike')", 15000)
+        atm = page.evaluate(CR, "#chainTbl .atm td.strike")
+        res = A.get(f"{B}/api/search?q=NIFTY").json(); fut = next(x for x in res if x.get("instrument_type") == "FUT" and x.get("name") == "NIFTY")
+        page.evaluate("async (t) => { const i = await api('/instrument/' + t); openSheet(i, 'BUY'); }", fut["token"])
+        until("document.querySelectorAll('#sheet .depth td.b').length > 0 && document.querySelectorAll('#sheet .depth td.a').length > 0")
+        bid = page.evaluate(CR, "#sheet .depth td.b"); ask = page.evaluate(CR, "#sheet .depth td.a")
+        ok("User, light theme: the at-the-money strike and the market-depth prices stand out from their background (at least 3 to 1)",
+           all(x is not None and x >= 3.0 for x in (atm, bid, ask)), f"strike {atm}, bid {bid}, ask {ask}")
+        btc = next((x for x in A.get(f"{B}/api/search?q=BTC").json() if x.get("segment") == "CRYPTO-PERP"), None)
+        page.evaluate("() => closeSheet()")
+        page.evaluate("async (t) => { const i = await api('/instrument/' + t); openSheet(i, 'BUY'); }", btc["token"])
+        until("document.querySelectorAll('#sheet .ccyseg button').length === 2")
+        hs = page.evaluate("() => [...document.querySelectorAll('#sheet .ccyseg button')].map(b => [b.textContent, Math.round(b.getBoundingClientRect().height), parseFloat(getComputedStyle(b).lineHeight) || parseFloat(getComputedStyle(b).fontSize) * 1.3])")
+        ok("User crypto order sheet: '₹ INR' and '$ USD' are each on one line", len(hs) == 2 and all(h[1] < h[2] * 1.9 + 10 for h in hs) and abs(hs[0][1] - hs[1][1]) <= 2, hs)
+    except Exception as e:
+        ok("UI block 2 Dec ran to its end", False, repr(e)[:300])
+    finally:
+        A.delete(f"{B}/api/admin/notice")
+    ctx.close()
+
+
 def main():
     with sync_playwright() as pw:
         br = pw.chromium.launch()
@@ -1335,6 +1398,7 @@ def main():
         # ======== end of the UI / user experience block of 21 Nov 2026 ========
         ui_block_25nov(br, actx, uctx, ok, near)   # UI / user experience officer's block, 25 Nov 2026 (above main)
         ui_block_26nov(br, actx, uctx, ok, near)   # UI / user experience officer's block, 26 Nov 2026 (above main)
+        ui_block_2dec(br, actx, uctx, ok)          # UI / user experience officer's block, 2 Dec 2026 (above main)
 
         tech_block(br, actx, ok)                          # Technology officer's block, 25 Nov 2026 (above main)
 

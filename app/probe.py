@@ -1878,6 +1878,32 @@ class Probe:
             self.ok("nothing was booked in the finished week while dated after its cut-off (no trade counted in two weeks)", not two, "; ".join(two[:6]))
             self.ok("every finished week adds up (closed trades + open positions at week close − commission)", not wk_sum, "; ".join(wk_sum[:6]))
             self.ok("every carried position keeps its original average (settled earlier + this week = total since entry)", not wk_pos, ", ".join(sorted(set(wk_pos))[:8]))
+            # Commission on an expiry settlement (owner's decision, 26 Nov 2026; checked on real data since 2 Dec 2026).
+            # A contract settled at expiry is closed by a trade that belongs to no order. When that trade carries a
+            # commission, the account's ledger must hold that commission once: as many "on expiry settlement" lines
+            # for the contract as there are such trades, and the same amount in all. Read only; last 10 days.
+            try:
+                from .db import Trade as _Tr
+                _since = datetime.utcnow() - _tdw(days=10)
+                exp_bad = []; exp_n = 0
+                for u in users:
+                    per = {}
+                    for t in db.query(_Tr).filter(_Tr.user_id == u.id, _Tr.order_id.is_(None), _Tr.created_at > _since).all():
+                        if (t.commission or 0) > 0:
+                            n_, s_ = per.get(t.symbol, (0, 0.0)); per[t.symbol] = (n_ + 1, s_ + t.commission)
+                    if not per:
+                        continue
+                    lines = [l for l in db.query(Ledger).filter(Ledger.user_id == u.id, Ledger.kind == "COMMISSION", Ledger.created_at > _since - _tdw(minutes=5)).all()
+                             if "on expiry settlement" in (l.note or "")]
+                    for sym, (n_, s_) in per.items():
+                        mine = [l for l in lines if f" {sym} @" in (l.note or "")]
+                        exp_n += n_
+                        if len(mine) != n_ or abs(-sum(l.amount for l in mine) - s_) > 0.011 * n_:
+                            exp_bad.append(f"{u.username} {sym}: {n_} settlement(s) charged {s_:,.2f}, ledger has {len(mine)} line(s) of {-sum(l.amount for l in mine):,.2f}")
+                self.ok("the commission of every expiry settlement of the last 10 days is in the ledger once", not exp_bad,
+                        "; ".join(exp_bad[:6]) or f"{exp_n} settlement(s) looked at")
+            except Exception as e:
+                self.note("expiry commission against the ledger could not be read", f"{type(e).__name__}: {e}"[:160])
             nopx = sorted({p.symbol for p in db.query(Position).filter_by(is_closed=False).all() if p.qty and _wk.close_price(self.engine, p) is None})
             self.ok("every open position has a price the weekly cut-off can value it at", not nopx, ", ".join(nopx[:8]))
             over = []

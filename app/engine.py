@@ -382,7 +382,7 @@ class Engine:
         left = need - (datetime.utcnow() - t[0]).total_seconds()
         return (left, t[0]) if left > 0 else (0, None)
 
-    HOLD_FROM = "2026-12-07T08:00"      # India time. The owner asked for the rule to be announced on Monday morning (7 Dec 2026)
+    HOLD_FROM = "2026-12-03T08:00"      # India time. First set for Monday 7 Dec; the owner moved it to the next morning (decided 2 Dec 2026)
 
     def hold_started(self) -> bool:
         """The holding-time rule begins at HOLD_FROM (PT_MIN_HOLD_FROM overrides), when every user is told about it."""

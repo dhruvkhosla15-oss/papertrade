@@ -783,6 +783,9 @@ class Engine:
             _left, _at = self.hold_left(db, user, token, _cur)
             if _left > 0:
                 raise EngineError(self.hold_text(_left, _at, self.guard_settings(db)["min_hold_sec"]))
+        if _opening and product == "MIS" and not forced and self.intraday_shut(ins):
+            raise EngineError("Intraday orders are closed for today — intraday positions are squared off at this time. "
+                              "Place the order as Overnight, or as Intraday in the next session")
         if _opening:
             _access.options_flat_check(self, db, user)
             _no = _access.refusal(db, user, ins)
@@ -1114,6 +1117,12 @@ class Engine:
             return False       # minimum holding time: a stop-loss or target keeps waiting until the position may be closed
         if cur and (cur > 0) != (signed > 0) and abs(signed) <= abs(cur):
             return True
+        if (o.product or "NRML") == "MIS" and self.intraday_shut(ins):
+            o.status = "CANCELLED"; o.margin_blocked = 0.0
+            o.reason = "Cancelled — intraday orders are closed for today"
+            db.commit()
+            self._emit(o.user_id, {"type": "order", "order": self.order_dict(o)})
+            return False
         if ins is not None:
             # The thin-futures rule (2 Dec 2026) was asked only when an order was placed, and never for a stop-loss
             # entry: a BUY stop one step above the price, or a limit placed a moment earlier, opened a position in a
@@ -1415,6 +1424,40 @@ class Engine:
         self._emit(user.id, {"type": "order", "order": self.order_dict(order)})
         return ok
 
+    def intraday_cutoff(self, ex: str, token: int, expiry: str, n: datetime):
+        """The moment today from which intraday positions in this contract are squared off: ten minutes before
+        its segment closes (fifteen for Currency), or before the contract's own last moment on its expiry day.
+        None while the segment is shut or has no intraday square-off."""
+        from .market_calendar import status as mstatus, expiry_time_str as _ets
+        from .feed.base import kind_of as _kind
+        if ex not in SQUARE_OFF_MIN:
+            return None
+        st = mstatus(ex, n)
+        if not st["open"]:
+            return None
+        sq = datetime.fromisoformat(st["closes_at"]) - timedelta(minutes=SQUARE_OFF_MIN.get(ex, 10))
+        if expiry == n.date().isoformat():
+            # a contract expiring today may stop before the segment closes (an index contract at 3:30 pm from
+            # 7 Dec 2026): ten minutes before its own last moment
+            _i = self.feed.instruments.get(token)
+            _hm = _ets(ex, n.date(), index=bool(_i is not None and ex in ("NFO", "BFO") and _kind(ex, _i.name) == "index"))
+            _last = datetime.combine(n.date(), datetime.strptime(_hm, "%H:%M").time())
+            sq = min(sq, _last - timedelta(minutes=SQUARE_OFF_MIN.get(ex, 10)))
+        return sq
+
+    def intraday_shut(self, ins) -> bool:
+        """True from the intraday square-off time of this contract until its segment closes, where the square-off
+        runs at all. A NEW intraday position opened then was closed again by the square-off within the minute,
+        at the book price: no holding time, no slippage on the way out, and the user could time it to three
+        seconds (found 3 Dec 2026). Like a broker, no new intraday position is taken after that time."""
+        from .config import ENFORCE_MARKET_HOURS as _enf
+        import os
+        if ins is None or not (_enf or os.getenv("PT_SESSION_END") == "1"):
+            return False
+        n = ist_now()
+        sq = self.intraday_cutoff(ins.exchange, ins.token, ins.expiry, n)
+        return sq is not None and n >= sq
+
     async def session_end_pass(self):
         """Exchange close-of-day rules, like a broker's RMS:
         - DAY-validity orders still open once an exchange has closed are cancelled;
@@ -1439,16 +1482,7 @@ class Engine:
                         for p in db.query(Position).filter_by(is_closed=False, exchange=ex, product="MIS").all():
                             if p.qty == 0:
                                 continue
-                            sq_p = sq
-                            if p.expiry == n.date().isoformat():
-                                # a contract expiring today may stop before the segment closes (an index contract at
-                                # 3:30 pm from 7 Dec 2026): square it off ten minutes before its own last moment
-                                from .market_calendar import expiry_time_str as _ets
-                                from .feed.base import kind_of as _kind
-                                _i = self.feed.instruments.get(p.token)
-                                _hm = _ets(ex, n.date(), index=bool(_i is not None and ex in ("NFO", "BFO") and _kind(ex, _i.name) == "index"))
-                                _last = datetime.combine(n.date(), datetime.strptime(_hm, "%H:%M").time())
-                                sq_p = min(sq, _last - timedelta(minutes=SQUARE_OFF_MIN.get(ex, 10)))
+                            sq_p = self.intraday_cutoff(ex, p.token, p.expiry, n) or sq
                             due = n >= sq_p or (p.opened_at and (p.opened_at + timedelta(hours=IST_OFFSET_HOURS)).date() < n.date())
                             if not due:
                                 continue

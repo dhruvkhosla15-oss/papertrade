@@ -2282,6 +2282,25 @@ _before = _xq("tmis", XF)
 at(_xat(15, 21)); engine._consumed.clear(); run(engine.session_end_pass()); db.expire_all()
 ok("timing: an intraday position in an index contract expiring today is squared off at 3:20 pm (ten minutes before ITS last moment), not at 3:35 pm",
    _before == 75 and _xq("tmis", XF) == 0, f"{_before} -> {_xq('tmis', XF)}")
+# No NEW intraday position from the intraday square-off time (3 Dec 2026): it was closed again within the minute by
+# the square-off, at the book price, inside the holding time. The clock stands at 3:21 pm of the expiry day.
+_tm0 = _xq("tmis", XF)
+trade("tmis", XF, "BUY", 1, product="MIS", expect=False)                 # the expiring index contract: its intraday time (3:20 pm) has passed
+ok("intraday: no new intraday position in a contract once its intraday square-off time has passed", _xq("tmis", XF) == _tm0 == 0, f"{_tm0} -> {_xq('tmis', XF)}")
+trade("tmis", XSF, "BUY", 1, product="MIS")                              # a stock contract of the same day runs to 3:45 pm: intraday until 3:35 pm
+at(_xat(15, 34)); trade("tmis", F_NIFTY, "BUY", 1, product="MIS")        # a contract not expiring today: intraday until 3:35 pm
+_lim = trade("tmis", F_NIFTY, "BUY", 1, order_type="LIMIT", limit_price=20000.0, product="MIS")      # a resting intraday buy far below the market
+at(_xat(15, 36))
+trade("tmis", F_NIFTY, "BUY", 1, product="MIS", expect=False)
+trade("tmis", XSF, "BUY", 1, product="MIS", expect=False)
+ok("intraday: ... nor at 3:36 pm in any other contract (square-off 3:35 pm), while the position held may still be closed and an overnight order is taken",
+   _xq("tmis", F_NIFTY) == 75 and trade("tmis", F_NIFTY, "SELL", 1, product="MIS") is not None and _xq("tmis", F_NIFTY) == 0
+   and trade("tmis", F_NIFTY, "BUY", 1, product="NRML") is not None and _xq("tmis", F_NIFTY) == 75, f"{_xq('tmis', F_NIFTY)}")
+feed.set(F_NIFTY, 19990.0); run(engine._process_pending(F_NIFTY, 19990.0)); db.expire_all(); db.refresh(_lim)
+ok("intraday: a resting intraday order that would open a position after that time is cancelled, not filled",
+   _lim.status == "CANCELLED" and "intraday" in (_lim.reason or "") and _xq("tmis", F_NIFTY) == 75, f"{_lim.status} {_lim.reason} {_xq('tmis', F_NIFTY)}")
+px(nifty=26250); trade("tmis", F_NIFTY, "SELL", 1); run(engine.session_end_pass()); db.expire_all()
+ok("intraday: the stock contract's intraday position is squared off at its own time as before", _xq("tmis", XSF) == 0, str(_xq("tmis", XSF)))
 os.environ.pop("PT_SESSION_END", None)
 _avg = {I_NIFTY: None, XS: None}
 feed.has_expiry_average = True; feed.expiry_average = lambda tok, d: _avg.get(tok)

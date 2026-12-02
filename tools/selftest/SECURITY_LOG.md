@@ -2996,3 +2996,4 @@ about ₹10,500 in his favour. A market order could fill on a price up to 5 minu
   - guard_check.py is now 44 checks. run.sh starts its copy with the holding time off (older checks buy and sell
     within seconds); guard_check switches it on for its own tests. weekly_sim runs with slippage, hold and the
     thin-futures rule off (fake clock, exact-price money checks).
+- 2 Dec 16:50 IST: released 091f910 to live on the owner's word (he may be away at 11:52 pm; the scheduled release was cancelled). Verified on live: the seven guard settings read 1.5 / 3 / 1 / 0.15 / 120 / 0.02 / 60 and /api/admin/watch answers. Holding time and its notice start Mon 7 Dec 08:00 IST (owner confirmed).

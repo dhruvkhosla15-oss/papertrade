@@ -591,6 +591,88 @@ def ui_block_2dec(br, actx, uctx, ok):
     ctx.close()
 
 
+def ui_block_3dec(br, actx, uctx, ok):
+    """UI / user experience officer, 3 Dec 2026. (1) The owner's Settings page: a missing row opening in the new
+    "Order guard" section left one closing tag too many, so six cards of Settings (full-control logins, notice,
+    maintenance, safety check, backups and activity, two-step login) lay outside Settings and showed under EVERY
+    tab; and after Save the boxes went on showing what was typed although the server keeps a figure within its
+    limits. (2) During the 1.5 s wait of an order, another contract's ticket had a dead BUY / SELL button and was
+    closed under the user when the first order filled. (3) A ticket showed the previous contract's margin and
+    commission until its own arrived (for good when the request failed). (4) On its expiry day an index contract
+    stops at 3:30 pm from 7 Dec 2026; its ticket went on naming the segment's close."""
+    A = actx.request
+    def until(page, js, ms=12000):
+        try:
+            page.wait_for_function(js if js.lstrip().startswith(("(", "async")) else "() => (" + js + ")", timeout=ms); return True
+        except Exception:
+            return False
+    # (1) owner's page
+    ctx = br.new_context(viewport={"width": 1440, "height": 900}); ctx.add_cookies(actx.cookies()); page = ctx.new_page()
+    cur = A.get(f"{B}/api/admin/settings").json()
+    try:
+        page.goto(f"{B}/admin"); until(page, "typeof users !== 'undefined' && document.querySelectorAll('#uTbl tbody tr').length > 0", 15000)
+        st = page.evaluate("""() => { const ids = ['admTbl', 'ntPost', 'mtAt', 'pbRun', 'bkDownload', 'tfaStart', 'mSave', 'gHold'];
+            return {outside: ids.filter(i => !document.querySelector('#' + i) || !document.querySelector('#' + i).closest('#nav-settings')),
+                    shown: ids.filter(i => { const e = document.querySelector('#' + i); return e && e.getClientRects().length > 0; }),
+                    save: !!document.querySelector('#mSave').closest('.card'), row: !!document.querySelector('#gHold').closest('.row')}; }""")
+        page.evaluate("() => document.querySelector('[data-nav=\"settings\"]').click()"); until(page, "document.querySelector('#gAge').value !== ''")
+        page.fill("#gAge", "99999"); page.click("#mSave")
+        kept = until(page, "document.querySelector('#gAge').value === '3600'", 8000)
+        ok("Master Settings: every card of Settings is inside Settings (none shows under the Users tab), and after Save a box shows the figure the server stored (99999 typed, 3600 kept)",
+           not st["outside"] and not st["shown"] and st["save"] and st["row"] and kept, f"{st}, box after Save {page.input_value('#gAge')!r}")
+    except Exception as e:
+        ok("UI block 3 Dec (owner's page) ran to its end", False, repr(e)[:300])
+    finally:
+        A.post(f"{B}/api/admin/settings", data={"margin_pct": cur["margin_pct"], "fut_max_trade_age_sec": cur["fut_max_trade_age_sec"]})
+        ctx.close()
+    # (2), (3) the order ticket on a phone
+    ctx = br.new_context(viewport={"width": 412, "height": 900}, service_workers="block"); ctx.add_cookies(uctx.cookies()); page = ctx.new_page()
+    try:
+        fut = next(x for x in A.get(f"{B}/api/search?q=NIFTY").json() if x.get("instrument_type") == "FUT" and x.get("name") == "NIFTY")
+        mcx = next(x for x in A.get(f"{B}/api/search?q=GOLD").json() if x.get("instrument_type") == "FUT" and x.get("exchange") == "MCX")
+        page.goto(f"{B}/"); until(page, "typeof state === 'object' && !!state.me && typeof openSheet === 'function'")
+        page.evaluate("() => document.querySelectorAll('.mpop button').forEach(b => { if (b.textContent.trim() === 'OK') b.click(); })")
+        opened = "(t) => !document.querySelector('#sheet').classList.contains('hidden') && state.sel && state.sel.token === t && /\\d/.test(document.querySelector('#oMargin').textContent)"
+        page.evaluate("async (t) => { const i = await api('/instrument/' + t); openSheet(i, 'BUY'); }", fut["token"]); page.wait_for_function(opened, arg=fut["token"], timeout=12000)
+        first = page.inner_text("#oMargin")
+        # (3) the margin answer is held back 1.5 s: the next ticket must not show this one's figure meanwhile
+        page.evaluate("() => { const f = window.fetch; window._f = f; window.fetch = (u, o) => String(u).includes('/margin') ? new Promise(r => setTimeout(r, 1500)).then(() => f(u, o)) : f(u, o); }")
+        page.evaluate("async (t) => { const i = await api('/instrument/' + t); closeSheet(); openSheet(i, 'BUY'); }", mcx["token"]); page.wait_for_timeout(500)
+        mean = page.inner_text("#oMargin"); came = True
+        try:
+            page.wait_for_function(opened, arg=mcx["token"], timeout=8000)
+        except Exception:
+            came = False
+        marg = mean == "—" and came and page.inner_text("#oMargin") != first; marg_info = f"margin: first ticket {first!r}, then {mean!r}, then {page.inner_text('#oMargin')!r}"
+        page.evaluate("() => { window.fetch = window._f; closeSheet(); }")
+        # (2) an order waits for its fill; the user opens another contract's ticket meanwhile
+        page.evaluate("async (t) => { const i = await api('/instrument/' + t); openSheet(i, 'BUY'); }", fut["token"]); page.wait_for_function(opened, arg=fut["token"], timeout=12000)
+        page.evaluate("() => document.querySelector('#oSubmit').click()"); page.wait_for_timeout(250)      # (a pop-up waiting for this user may lie over the button)
+        page.evaluate("async (t) => { const i = await api('/instrument/' + t); closeSheet(); openSheet(i, 'SELL'); }", mcx["token"]); page.wait_for_timeout(250)
+        mid = page.evaluate("() => [document.querySelector('#oSubmit').textContent, document.querySelector('#oSubmit').disabled]")
+        until(page, "!document.querySelector('#oSubmit').disabled", 9000); page.wait_for_timeout(400)
+        end = page.evaluate("() => [document.querySelector('#oSubmit').textContent, !document.querySelector('#sheet').classList.contains('hidden'), state.sel.symbol]")
+        ok("User order ticket: another contract's ticket shows '—' until its own margin arrives; opened while an order waits for its fill it says 'Placing…', stays open when that order fills, and its button comes back as its own side",
+           marg and mid == ["Placing…", True] and end == ["SELL", True, mcx["symbol"]], f"{marg_info}; during the wait {mid}, after it {end}")
+        page.evaluate("() => closeSheet()"); page.wait_for_timeout(1200)
+        uctx.request.post(f"{B}/api/orders", data={"token": fut["token"], "side": "SELL", "lots": 1})      # the lot bought above goes back
+        # (4) NSE / BSE timing of 7 Dec 2026: on its expiry day an index contract stops at 3:30 pm and an intraday position in
+        # it is squared off at 3:20 pm; the ticket said 3:45 / 3:35 (the segment's close). The page is told that today is
+        # the contract's expiry day (it reads the day from the server's market status); a stock contract keeps the close.
+        def hints(tok):
+            page.evaluate("async (t) => { const i = await api('/instrument/' + t); openSheet(i, 'BUY'); }", tok); page.wait_for_function("(t) => state.sel && state.sel.token === t", arg=tok, timeout=8000)
+            r = page.evaluate("""() => { const ex = state.sel.exchange; state.marketStatus = Object.assign({}, state.marketStatus); state.marketStatus[ex] = Object.assign({}, state.marketStatus[ex], {open: true, today: state.sel.expiry, closes_at: state.sel.expiry + 'T15:45:00'});
+                setProd('MIS'); setVal('DAY'); return [state.sel.expiry, document.querySelector('#prodHint').textContent, document.querySelector('#valHint').textContent]; }""")
+            page.evaluate("() => closeSheet()"); return r
+        stk = next(x for x in A.get(f"{B}/api/search?q=RELIANCE").json() if x.get("instrument_type") == "FUT")
+        hi, hs = hints(fut["token"]), hints(stk["token"])
+        ok("User order ticket: on its expiry day an index contract says 'Squared off at 3:20 pm' and 'Cancelled at 3:30 pm', a stock contract keeps the segment's close",
+           hi[0] >= "2026-12-07" and "3:20 pm" in hi[1] and "3:30 pm" in hi[2] and "3:35 pm" in hs[1] and "3:45 pm" in hs[2], f"index {hi}, stock {hs}")
+    except Exception as e:
+        ok("UI block 3 Dec (order ticket) ran to its end", False, repr(e)[:300])
+    ctx.close()
+
+
 def main():
     with sync_playwright() as pw:
         br = pw.chromium.launch()
@@ -1399,6 +1481,7 @@ def main():
         ui_block_25nov(br, actx, uctx, ok, near)   # UI / user experience officer's block, 25 Nov 2026 (above main)
         ui_block_26nov(br, actx, uctx, ok, near)   # UI / user experience officer's block, 26 Nov 2026 (above main)
         ui_block_2dec(br, actx, uctx, ok)          # UI / user experience officer's block, 2 Dec 2026 (above main)
+        ui_block_3dec(br, actx, uctx, ok)          # UI / user experience officer's block, 3 Dec 2026 (above main)
 
         tech_block(br, actx, ok)                          # Technology officer's block, 25 Nov 2026 (above main)
 

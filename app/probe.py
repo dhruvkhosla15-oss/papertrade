@@ -2190,6 +2190,7 @@ class Probe:
             # against (see the market move in the last seconds, add at the new price, be settled at the old).
             try:
                 from .market_calendar import expiry_time_str
+                from .feed.base import INDEX_NAMES
                 today = _ist().date()
                 names = {u.id: u.username for u in users}
                 old_marks, n, seen, gaps = [], 0, set(), set()
@@ -2205,7 +2206,11 @@ class Probe:
                             or p.expiry < "2026-11-15"):          # the every-second closing price exists since 15 Nov 2026
                         continue
                     d = datetime.fromisoformat(p.expiry)
-                    hh, mm = expiry_time_str(p.exchange, d.date()).split(":")[:2]
+                    # (from 7 Dec 2026 an index contract stops at 3:30 pm on its expiry day, the segment at 3:45 pm: with
+                    # the segment's time an index future was left out of this check, and one settled late, between
+                    # 3:45:00 and 3:47:30 pm, would have been reported as "closing price 900 s before the stop")
+                    _idx = p.exchange in ("NFO", "BFO") and any((p.symbol or "").startswith(n) and (p.symbol or "")[len(n):len(n) + 1].isdigit() for n in INDEX_NAMES)
+                    hh, mm = expiry_time_str(p.exchange, d.date(), index=_idx).split(":")[:2]
                     stop = d.replace(hour=int(hh), minute=int(mm)) - timedelta(hours=5, minutes=30)      # UTC
                     if not (stop <= p.updated_at <= stop + timedelta(seconds=150)):
                         continue          # closed by the user before the expiry, or settled late (site was down)

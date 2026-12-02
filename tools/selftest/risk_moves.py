@@ -1091,7 +1091,7 @@ def block_race():
         refused = isinstance(r, str)
         say(f"   {market:9s} A. short of margin ({short}), Exit of all {n} lots pressed; 0.5 s later the square-off closes {cut}; the Exit after its wait: "
             f"{(r[:110] if refused else r['status'] + ' ' + str(r['lots']) + ' lots')}; position now {left} lots")
-        ok(f"{market} A (measured): the Exit sent for the whole position is refused or flips when the square-off cut lots inside its wait", True)
+        ok(f"{market} A: the Exit sent for the whole position closes what the square-off left (not refused for coins, not short)", (not refused) and left == 0, f"{r if refused else r['status']} {left}")
         res_a = (refused, left)
     # B. 'Exit all at market' (closes by position) while a margin call closes the whole position inside the wait
     reset(); guard(True)
@@ -1119,7 +1119,7 @@ def block_race():
         r = run(during(lambda: door(u, F_CR, "SELL", 6), stop_hits))
         db.expire_all()
         say(f"   MCX       D. long 6 crude lots with a stop for 2; Exit of 6 pressed on the sheet; the stop fills inside the wait: the Exit -> {r['status'] if isinstance(r, dict) else r[:80]}; position now {lots_of(u, F_CR)} lots")
-        ok("D (measured): position after an Exit that crossed the user's own stop inside the wait", True)
+        ok("D: an Exit that crossed the user's own stop inside its wait leaves the account flat, never short", lots_of(u, F_CR) == 0, f"{lots_of(u, F_CR)} lots")
         res_d = lots_of(u, F_CR)
     reset()
     return res_a, res_d

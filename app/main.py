@@ -1309,6 +1309,8 @@ async def place_order(body: OrderIn, user: User = Depends(current_user), db: Ses
     if ins and not _feed_up(ins.exchange):
         raise HTTPException(400, "Price feed for this market is down. Orders will be rejected until the feed is back up.")
     uid_ = user.id
+    _p0 = engine._position(db, uid_, body.token)
+    _held0 = _p0.qty if _p0 else 0          # what the account holds on this contract as the order arrives, before its wait
     await _order_guard(db, user, body.token)
     db.rollback()      # hand the database connection back while this order waits for a price and for its turn
     await _ensure_price(body.token, uid=uid_)
@@ -1324,8 +1326,25 @@ async def place_order(body: OrderIn, user: User = Depends(current_user), db: Ses
     async with engine._lock:
         db.expire_all()   # objects loaded before we got the lock may be stale (concurrent orders)
         streams = feed._refcount.get(body.token, 0)
+        _lots = body.lots
+        _sgn = 1 if str(body.side).upper() == "BUY" else -1
+        if ins is not None and _held0 and (_held0 > 0) != (_sgn > 0) and 0 < _lots * ins.lot_size <= abs(_held0):
+            # An order that, when it was sent, only closed the position or part of it (the Exit of the Positions
+            # screen is such an order, for all the lots held at the press). Every order waits 1.5 s since 2 Dec 2026
+            # and in that wait the position can get smaller: the automatic square-off takes lots, the user's own
+            # stop-loss or target fills, a Square off is pressed. Sent on as it was, the Exit then asked for more
+            # lots than were left: on an account short of margin it was refused whole ("Insufficient coins", with
+            # 306 of 315 lots still open and falling), and with coins to spare it sold the difference short (long 6
+            # with a stop for 2, Exit of 6: 2 lots SHORT that nobody asked for; found 3 Dec 2026; owner, 26 Nov:
+            # "account should not hold a short position it never asked for"). It closes what is left and no more.
+            _p1 = engine._position(db, uid_, body.token)
+            _now = _p1.qty if _p1 else 0
+            if not _now or (_now > 0) != (_held0 > 0):
+                raise HTTPException(400, "This position has already been closed")
+            if _lots * ins.lot_size > abs(_now):
+                _lots = abs(_now) // ins.lot_size
         try:
-            o = engine.place_order(db, user, body.token, body.side, body.lots, body.order_type,
+            o = engine.place_order(db, user, body.token, body.side, _lots, body.order_type,
                                    body.limit_price, body.trigger_price, body.leverage,
                                    validity=body.validity or "DAY", product=body.product)
         except EngineError as e:

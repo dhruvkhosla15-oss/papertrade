@@ -2397,6 +2397,37 @@ db.rollback(); db.expire_all()
 ok("Exit pressed, the position is closed by the square-off while the Exit waits: answered plainly ('already been closed'), no server error, nothing sold twice",
    _ans == "400 This position has already been closed" and _rq("gone", F_CRUDE) == 0
    and db.query(Trade).filter_by(user_id=users["gone"].id, token=F_CRUDE, side="SELL").count() == 1, _ans)
+# An Exit sent for the whole position (the order sheet's Exit) while part of the position is closed inside the Exit's wait:
+# (1) by the user's own stop-loss, with coins to spare; (2) by the automatic square-off, on an account short of margin.
+mk_user("cut", 3_000_000); trade("cut", F_CRUDE, "BUY", 6); trade("cut", F_CRUDE, "SELL", 2, order_type="SL", trigger_price=5900.0)
+mk_user("cut2", 3_000_000); trade("cut2", F_CRUDE, "BUY", 30)
+coins("cut2", -(engine.funds(db, users["cut2"])["available"] + 100_000), "coins taken out: 100,000 short")
+
+
+async def _stop_fills(d, u, tok):
+    feed.set(F_CRUDE, 5890); engine._consumed.clear(); engine._pending_scheduled.clear()
+    await engine._process_pending(F_CRUDE, 5890.0)
+
+
+async def _square_off_cuts(d, u, tok):
+    engine._consumed.clear(); engine._square_off_shortfall(d, u, engine.funds(d, u)); d.commit()
+
+
+def _exit_all(name, meanwhile):
+    M._order_guard = meanwhile
+    try:
+        run(M.place_order(M.OrderIn(token=F_CRUDE, side="SELL", lots=_rq(name, F_CRUDE) // 100), users[name], db)); return "FILLED"
+    except _HTTPErr as e:
+        return f"{e.status_code} {e.detail}"
+    finally:
+        M._order_guard = _og; db.rollback(); db.expire_all()
+
+
+_a1 = _exit_all("cut", _stop_fills); _q1 = _rq("cut", F_CRUDE)
+feed.set(F_CRUDE, 6000); engine._consumed.clear()
+_a2 = _exit_all("cut2", _square_off_cuts); _q2 = _rq("cut2", F_CRUDE)
+ok("Exit for the whole position while part of it is closed inside the Exit's wait (own stop; automatic square-off): it sells what is left, "
+   "is not refused for coins and never leaves the account short", (_a1, _q1, _a2, _q2) == ("FILLED", 0, "FILLED", 0), f"stop: {_a1}, {_q1 // 100} lots; square-off: {_a2[:60]}, {_q2 // 100} lots")
 # ==== end of the Risk officer's block, 3 Dec 2026 =====================================================================
 
 if __name__ == "__main__":

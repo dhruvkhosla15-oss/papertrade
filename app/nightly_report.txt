@@ -1,25 +1,35 @@
-limefx officers' nightly audit, 2 Dec 2026 (IST). FAULTS FOUND AND FIXED (five small display faults); TWO STOP-LOSS FIXES WAITING FOR YOU. No loophole, nothing gives free coins. First audit since 26 Nov.
+limefx officers' nightly audit, 3 Dec 2026 (IST). LOOPHOLE FOUND AND FIXED: a master could create a hidden account that no list showed and that no trading rule applied to.
 
-Technology: clean. Site starts cleanly, all jobs run, backup complete. Killed in mid-trading: back in 1 second, no order lost or doubled. Restore drill (owed from Sunday): whole site back from the encrypted copy, 59 checks, 0 failed. Disk alarm works. 100 users: screens 68 ms, orders 93 ms, no errors. 300 users: no errors, but slow on our small test machine (3 to 4 seconds).
+The loophole: an account whose name began like our two daily-check test accounts was treated as one of them. A master could create one in his normal New User box and give it coins. It appeared on no list (not his, not yours), was left out of the weekly record your share is worked out on, and its orders skipped the wait, the slippage, one-order-a-second and the 60-second hold. Such names are now refused. From here I cannot see whether one exists on the real site: the 10:05 am daily check now looks for it and will tell you.
 
-Security: clean. Attacked the new stop-loss behaviour, the empty stop-loss box, Square off racing a user's orders, a master withdrawing from a losing user, a second owner login: nothing. All seven markets attacked by hand. 12 sweep rows; two more (slow requests, visitor price connection) gave unclear results on a busy machine and will be redone; the daily check's own attacks on both passed. No-login sweep of 118 addresses: all shut. Known software weaknesses: nothing new. No passwords or keys in the code.
+Technology: found. Clean start, all ten jobs running, backup alarm fired once, nothing lost in a forced stop. 100 users OK: screens 14 ms; orders 1.56 s, of which 1.5 s is your new wait. Fixed: the new daily trading watch kept a large amount of price history in memory until the next restart.
 
-Accounts: clean. About 1,200 comparisons of screens and Excel files against our own sums (seven accounts, seven markets, a cut-off, expiries): none off. Commission recomputed by hand, including the new commission at expiry: right to the paisa, charged once.
+Security: found (above). Tried to get round every new rule in all seven markets (NSE, BSE, MCX, Currency, Forex, Global, Crypto): hanging up during the wait, two logins, limits, stops, flips, rounding. 15 sweep rows run. No-login sweep of 121 addresses clean. Known software weaknesses: nothing new. Two rules can be got round, fixes waiting (below).
 
-Price: clean. Every market: buys at the offer, sales at the bid, nothing while shut; one closing price everywhere after a weekend restart; expiry prices right; with contract lists missing, orders are refused.
+Accounts: found. About 21,000 comparisons across 13 accounts, a real midnight and a real Sunday cut-off: screens, Excel and ledgers agree to the paisa; commission, slippage and square-off charge recomputed by hand. Fixed: your note on a slipped order misquoted prices above 10,000 by a few paise (money was right); a brand-new account could show a result for the week before it existed.
 
-UI: found, fixed. (1) When you opened a master's user, his Realised and Commission showed 0 on Daily, Weekly and Monthly; now his real figures. (2) Light theme: the highlighted strike, the market-depth prices and the "Not activated" note were too pale to read; now darker. (3) "$ USD" broke over two lines. New brand checked on every screen. Your choice: in the light theme, lime on white for selected buttons is faint.
+Price: found. Monday's new NSE/BSE timings tried with the clock moved to 7 and 8 Dec: 62 of 62 right. Fixed before it happens: the order sheet named 3:45 pm instead of 3:30 pm for an expiring index contract.
 
-Risk: found, waiting. 102 hard moves: warning, shortfall, then only the lots needed, worst loser first, one charge per order. After a 10% gap an account can end about 1.7 times its coins below zero in Currency and about 3 times in Crypto, Forex and Global (unchanged). Two faults, no coins gained: (a) a user long 10 lots with a stop and a target who sells 15 ends short 5 as asked, but the old stop and target later sell again: short 15, then 25. (b) A margin call on a thin market cancels the user's stop and target even when it cannot close the position.
+UI: found. Fixed: since Wednesday six Settings cards showed under every tab of your page; Settings boxes kept showing what was typed, not what was saved; a second ticket opened during the wait had a dead button; Add on a short position opened on BUY; the red margin bar was unreadable in the light theme.
 
-User experience: found, fixed. Your notice to all users appeared only 20 seconds after opening the app; now within a few seconds. New user: every step under 2 seconds, every refusal plain.
+Risk: clean on the rules. After a 10% gap a full account ends about 1.7 times its coins below zero in Currency and 3 times in Crypto, Forex and Global (unchanged). New: with the 60-second hold a stop-loss cannot act in the first minute. Fixed: Exit gave an error if the system had just closed the position.
 
-Compliance: access, two-step login, records, hashed passwords checked; your page stays logged in, a master's logs out after 30 minutes, as decided. Not recorded: Master logins and downloads. Users are not told beforehand that expiry carries commission. This is not a legal opinion; your lawyer and accountant decide what is lawful.
+User experience: found. New user never stuck. Fixed: long refusals vanished after 4 seconds. The Exit button shows no countdown during the hold.
 
-Release: approved by an independent reviewer, no objection.
+Compliance (housekeeping, not a legal opinion): access, records and user data in order. Accounts created after 3 Dec get no notice of the 60-second rule. Legal questions are for your lawyer and accountant.
 
-Added to the daily checks: a stop-loss shrinks with its position in every market; every expiry commission is in the ledger once.
+Release: @@VERDICT@@
 
-Waiting for you: branch security-fix/2026-12-02 (faults a and b; they change what happens to a user's own orders). Open Claude and say "put security-fix/2026-12-02 live".
+Added to daily checks: a hidden-account check; six private-copy checks.
 
-Not tested: the Monday 9:15 reminder on screen.
+Waiting for you. Open Claude and say "put security-fix/2026-12-03 live" (or name the item):
+1. No new intraday order in the last 10 minutes (it is closed by the square-off within seconds, with no hold).
+2. A stop-loss entry can open a thin future that a market order is refused in.
+3. An Exit pressed while the system closes part of the position is refused or can leave a small short.
+4. Since yesterday an intraday currency position is sold at 12:15 pm on its contract's last day, not settled at 12:30.
+5. The 3:00-3:30 average can be taken before all 30 minutes are in.
+security-fix/2026-12-02 (two stop-loss items) still waits.
+Before Monday: please have the settlement-average page checked on the real site.
+To decide: your and a master's Square off skip the hold; a stale price is used by the automatic square-off.
+
+Not tested: restore drill and 300 users (Sunday); the real broker's price history.

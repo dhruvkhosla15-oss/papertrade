@@ -490,7 +490,7 @@ class KiteFeed(PriceFeed):
         if len(cached) > self._CANDLE_KEEP:
             # The answers were kept for good: every contract anybody had opened a chart of since the restart
             # stayed in memory (thousands of bars each). Only the newest few are kept (found 3 Dec 2026).
-            for k in sorted(cached, key=lambda k: cached[k]["ts"])[:len(cached) - self._CANDLE_KEEP]:
+            for k in sorted(list(cached), key=lambda k: (cached.get(k) or {}).get("ts", 0))[:len(cached) - self._CANDLE_KEEP]:   # (two charts may arrive at once)
                 cached.pop(k, None)
         return data
 

@@ -425,7 +425,7 @@ class Engine:
         new = max(new, ins.tick_size or 0.01)
         if abs(new - px) < 10 ** -nd / 2:
             return px, ""
-        return new, f"; market slippage {pct:g}%: {px:g} → {new:g}"
+        return new, f"; market slippage {pct:g}%: {px:.{nd}f} → {new:.{nd}f}"     # to the paisa, as the fill price beside it ("{px:g}" wrote 24351.15 → 24356.02 as "24351.2 → 24356")
 
     def guard_settings(self, db: Session) -> dict:
         import os

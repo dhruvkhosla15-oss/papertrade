@@ -143,7 +143,9 @@ own.post("/api/admin/test/stale", params={"token": T, "no_quote": False})
 time.sleep(4.5)
 r, _ = order(u); ob = r.json().get("order", {}); bid, ask = book(ob)
 ok("a market buy is filled 0.02% above the selling price in the book", r.status_code == 200 and ask and abs(ob["fill_price"] - round(ask * 1.0002, 2)) < 0.006
-   and ob["fill_price"] > ask and "market slippage 0.02%" in owner_note(ob["id"]), json.dumps(ob)[:300])
+   and ob["fill_price"] > ask and "market slippage 0.02%" in owner_note(ob["id"])
+   and f"{ask:.2f} → {ob['fill_price']:.2f}" in owner_note(ob["id"]),      # the owner's note names both prices to the paisa (3 Dec 2026: it wrote 24351.15 → 24356.02 as "24351.2 → 24356")
+   json.dumps(ob)[:300] + " | " + owner_note(ob.get("id")))
 mine = next(o for o in u.get("/api/orders").json() if o["id"] == ob["id"])
 ok("the user sees the fill price only: no slippage line and no book prices on his order (the owner's panel keeps the full note)",
    not ob.get("reason") and not mine.get("reason") and mine["fill_price"] == ob["fill_price"], json.dumps(mine)[:300])

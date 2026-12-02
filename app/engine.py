@@ -449,15 +449,13 @@ class Engine:
         if max_spread > 0 and bid and ask and ask > bid:
             spread = (ask - bid) / ((ask + bid) / 2) * 100
             if spread > max_spread:
-                raise EngineError(f"Too little trading in this contract right now: the gap between the buying price {bid:g} and the selling price "
-                                  f"{ask:g} is {spread:.2f}%, more than the {max_spread:g}% allowed for a new futures position — try again "
-                                  "in a moment, or choose a more actively traded contract. You can always exit what you hold")
+                raise EngineError(f"Thin liquidity alert: the gap between the buying price {bid:g} and the selling price {ask:g} is "
+                                  f"{spread:.2f}%, wider than the {max_spread:g}% allowed for a new futures position. Try again in a moment, "
+                                  "or choose a more active contract. You can always exit what you hold")
         ltt = tick.get("ltt")
         if max_age > 0 and ltt and time.time() - ltt > max_age:
-            mins = int((time.time() - ltt) // 60)
-            ago = f"{mins} minute{'s' if mins != 1 else ''}" if mins else f"{int(time.time() - ltt)} seconds"
-            raise EngineError(f"Nobody has traded this contract for {ago} — a new futures position needs a trade in the last "
-                              f"{int(max_age)} seconds. Try again in a moment, or choose a more actively traded contract. You can always exit what you hold")
+            raise EngineError("Thin liquidity alert: this contract is not trading actively right now. Try again in a moment, "
+                              "or choose a more active contract. You can always exit what you hold")
 
     def liquidity_settings(self, db: Session):
         on = (get_setting(db, "liquidity_check", "true") or "true").lower() == "true"

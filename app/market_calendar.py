@@ -2,7 +2,8 @@
 Exchange calendar: trading hours, weekends and holidays for NSE/BSE F&O and MCX.
 
 Sources (2026): NSE circular CMTR71775 (trading holidays), MCX holiday calendar (morning/evening
-sessions), SEBI/NSE closing-auction framework effective 3 Aug 2026 (equity derivatives close 3:40 pm).
+sessions), SEBI/NSE closing-auction framework effective 3 Aug 2026 (equity derivatives close 3:40 pm),
+revised from 7 Dec 2026 (close 3:45 pm, expiring index contracts 3:30 pm; see EQ_CLOSE_NEW below).
 MCX's evening close follows US daylight saving: 11:30 pm while US DST is on, 11:55 pm otherwise.
 
 Update HOLIDAYS each December when the exchanges publish the next year's list, or set
@@ -15,7 +16,31 @@ from datetime import date, datetime, time, timedelta
 IST = timedelta(hours=5, minutes=30)
 
 # ---- hours -----------------------------------------------------------------------------------------
-EQ_OPEN, EQ_CLOSE = time(9, 15), time(15, 40)          # NFO / BFO (since 3 Aug 2026)
+EQ_OPEN, EQ_CLOSE = time(9, 15), time(15, 40)          # NFO / BFO, 3 Aug 2026 to 4 Dec 2026
+# From Monday 7 Dec 2026 (SEBI circular HO/47/11/11(3)2025-MRD-POD2/I/23843/2026 of 15 Oct 2026; NSE circulars
+# of 6 Nov 2026), on every recognised exchange:
+#   * equity derivatives trade until 3:45 pm;
+#   * an EXPIRING INDEX contract stops trading at 3:30 pm on its expiry day (a stock contract goes on to 3:45);
+#   * index and stock contracts are settled at the underlying's volume-weighted average price of the last
+#     30 minutes of the continuous cash session (3:00 to 3:30 pm) — no longer at the closing-auction price.
+# PT_EQ_NEW_FROM overrides the date (tests).
+EQ_CLOSE_NEW = time(15, 45)
+EQ_INDEX_EXPIRY_NEW = "15:30"
+
+
+def eq_new_from() -> date:
+    try:
+        return date.fromisoformat(os.getenv("PT_EQ_NEW_FROM") or "2026-12-07")
+    except ValueError:
+        return date(2026, 12, 7)
+
+
+def eq_new_rules(d: date) -> bool:
+    return d >= eq_new_from()
+
+
+def eq_close(d: date) -> time:
+    return EQ_CLOSE_NEW if eq_new_rules(d) else EQ_CLOSE
 CDS_OPEN, CDS_CLOSE = time(9, 0), time(17, 0)          # NSE currency derivatives
 MCX_OPEN, MCX_EVENING = time(9, 0), time(17, 0)
 
@@ -93,7 +118,7 @@ def _sessions(exchange: str, d: date):
     if exchange in ("NFO", "BFO", "NSE", "BSE"):
         if ds in NSE_HOLIDAYS:
             return [], NSE_HOLIDAYS[ds]
-        return [(EQ_OPEN, EQ_CLOSE)], None
+        return [(EQ_OPEN, eq_close(d))], None
     if exchange == "CDS":
         if ds in NSE_HOLIDAYS:
             return [], NSE_HOLIDAYS[ds]
@@ -109,7 +134,7 @@ def _sessions(exchange: str, d: date):
             if kind == "evening":
                 return [(MCX_OPEN, MCX_EVENING)], name
         return [(MCX_OPEN, close)], None
-    return [(EQ_OPEN, EQ_CLOSE)], None
+    return [(EQ_OPEN, eq_close(d))], None
 
 
 def status(exchange: str, now: datetime | None = None) -> dict:
@@ -154,13 +179,19 @@ def close_time_str(exchange: str, d: date | None = None) -> str:
         return "17:30"     # Delta India options expire at 5:30 pm IST (12:00 UTC) on their expiry date
     if exchange == "FOREX":
         return "23:59"
-    return s[-1][1].strftime("%H:%M") if s else ("17:00" if exchange == "CDS" else "15:40" if exchange != "MCX" else mcx_close(d).strftime("%H:%M"))
+    return s[-1][1].strftime("%H:%M") if s else ("17:00" if exchange == "CDS" else eq_close(d).strftime("%H:%M") if exchange != "MCX" else mcx_close(d).strftime("%H:%M"))
 
 
-def expiry_time_str(exchange: str, d: date | None = None) -> str:
+def expiry_time_str(exchange: str, d: date | None = None, index: bool = False) -> str:
     """When a contract stops trading and is settled on its expiry date. Everywhere this is the session
-    close, except NSE currency derivatives: their last trading day ends at 12:30 pm (the contract is then
-    settled at the RBI reference rate), although the segment itself stays open until 5 pm."""
+    close, except:
+      * NSE currency derivatives: their last trading day ends at 12:30 pm (the contract is then settled at
+        the RBI reference rate), although the segment itself stays open until 5 pm;
+      * from 7 Dec 2026, an expiring INDEX contract on NSE / BSE: 3:30 pm, while the segment trades on to
+        3:45 pm (index=True; a stock contract, or a contract we cannot classify, runs to the close)."""
     if exchange == "CDS":
         return "12:30"
+    d = d or ist_now().date()
+    if index and exchange in ("NFO", "BFO") and eq_new_rules(d):
+        return EQ_INDEX_EXPIRY_NEW
     return close_time_str(exchange, d)

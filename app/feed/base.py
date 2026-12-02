@@ -161,6 +161,14 @@ class PriceFeed:
         p = self.prices.get(token)
         return p["ltp"] if p else None
 
+    has_expiry_average = False     # True where expiry_average() below can be answered (the broker feed)
+
+    def expiry_average(self, token: int, day):
+        """The underlying's average price over the last 30 minutes of the continuous session (3:00 to 3:30 pm)
+        on `day`: what NSE / BSE index and stock derivatives are settled at from 7 Dec 2026. None = not known
+        (yet). Runs off the event loop."""
+        return None
+
     def refresh_quote(self, token: int):
         """A fresh price snapshot straight from the source, or None when this feed cannot give one."""
         return None

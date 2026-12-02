@@ -45,6 +45,9 @@ if [ "${PT_MASTERS_CHECK:-1}" != "0" ]; then
   timeout 600 python3 "$HERE/masters_check.py" 2>&1 | grep -E "^FAIL|^MASTERS|Traceback|Error"
   [ "${PIPESTATUS[0]}" != "0" ] && RC=1
 fi
+# Settlement average of 7 Dec 2026 (3:00-3:30 pm), against a stand-in broker; needs no server.
+timeout 120 python3 -W ignore "$HERE/timing_check.py" 2>&1 | grep -E "^FAIL|^TIMING|Traceback|Error"
+[ "${PIPESTATUS[0]}" != "0" ] && RC=1
 # Order guard and trading watch (2 Dec 2026): late prices, the wait before a fill, one order a second, thin futures.
 if [ "${PT_GUARD_CHECK:-1}" != "0" ]; then
   timeout 480 python3 "$HERE/guard_check.py" 2>&1 | grep -E "^FAIL|^GUARD|Traceback|Error"

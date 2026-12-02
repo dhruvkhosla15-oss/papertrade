@@ -75,6 +75,7 @@ class Engine:
         self._unsettled_warned = set()    # positions already reported as impossible to settle (contract not listed)
         self._und_wait = {}               # underlying token -> first time a settlement found its price frozen
         self._und_pinned = set()          # underlyings this engine started streaming for a settlement
+        self._exp_avg = {}                # (underlying token, expiry day) -> {"v": 3:00-3:30 pm average or None, "first", "last"}
         self._pins = set()                # contracts kept streaming because a position or a resting order needs their price
 
     def _pin(self, tokens):
@@ -247,8 +248,10 @@ class Engine:
         if at:
             return (n - timedelta(hours=IST_OFFSET_HOURS) - datetime(1970, 1, 1)).total_seconds() >= at
         from .market_calendar import expiry_time_str
+        from .feed.base import kind_of
         today = n.date().isoformat()
-        return expiry < today or (expiry == today and n.strftime("%H:%M") >= expiry_time_str(exchange, n.date()))
+        idx = bool(ins is not None and exchange in ("NFO", "BFO") and kind_of(exchange, ins.name) == "index")
+        return expiry < today or (expiry == today and n.strftime("%H:%M") >= expiry_time_str(exchange, n.date(), index=idx))
 
     def tradable_now(self, ins) -> bool:
         """Exchange calendar plus the contract's own timetable (Global contracts have daily breaks and
@@ -1427,7 +1430,17 @@ class Engine:
                         for p in db.query(Position).filter_by(is_closed=False, exchange=ex, product="MIS").all():
                             if p.qty == 0:
                                 continue
-                            due = n >= sq or (p.opened_at and (p.opened_at + timedelta(hours=IST_OFFSET_HOURS)).date() < n.date())
+                            sq_p = sq
+                            if p.expiry == n.date().isoformat():
+                                # a contract expiring today may stop before the segment closes (an index contract at
+                                # 3:30 pm from 7 Dec 2026): square it off ten minutes before its own last moment
+                                from .market_calendar import expiry_time_str as _ets
+                                from .feed.base import kind_of as _kind
+                                _i = self.feed.instruments.get(p.token)
+                                _hm = _ets(ex, n.date(), index=bool(_i is not None and ex in ("NFO", "BFO") and _kind(ex, _i.name) == "index"))
+                                _last = datetime.combine(n.date(), datetime.strptime(_hm, "%H:%M").time())
+                                sq_p = min(sq, _last - timedelta(minutes=SQUARE_OFF_MIN.get(ex, 10)))
+                            due = n >= sq_p or (p.opened_at and (p.opened_at + timedelta(hours=IST_OFFSET_HOURS)).date() < n.date())
                             if not due:
                                 continue
                             user = db.get(User, p.user_id)
@@ -1801,6 +1814,12 @@ class Engine:
         ui = self.feed.instruments.get(ut)
         if need_spot and (ui is None or ui.segment != "INDICES"):
             return None, False
+        if ins.exchange in ("NFO", "BFO") and ui is not None and ui.segment == "INDICES":
+            avg, wait = self._expiry_average(ut, p.expiry)
+            if wait:
+                return None, True
+            if avg is not None:
+                return avg, False
         if ui is not None and not self.feed.live(ut):
             # The underlying is not being streamed, so its price in memory is frozen (minutes or days
             # old) — settling against it pays the wrong amount, and a user could arrange which old price
@@ -1826,10 +1845,89 @@ class Engine:
                 return None, False
         return und, False
 
+    EXP_AVG_WAIT = 600      # seconds an expired contract waits for its underlying's 3:00-3:30 pm average
+
+    def _expiry_average(self, ut: int, expiry: str):
+        """(average, wait) for an NSE / BSE contract that expired on `expiry` (from 7 Dec 2026 such a contract is
+        settled at its underlying's average price of 3:00 to 3:30 pm, see market_calendar). (None, False) = the
+        rule does not apply, the feed cannot give the average, or it did not arrive in ten minutes: the caller
+        then settles on the underlying's own price as before, and the log says so."""
+        from datetime import date as _date
+        from .market_calendar import eq_new_rules
+        try:
+            if not eq_new_rules(_date.fromisoformat(expiry)) or not getattr(self.feed, "has_expiry_average", False):
+                return None, False
+        except ValueError:
+            return None, False
+        rec = self._exp_avg.setdefault((ut, expiry), {"v": None, "first": time.time(), "last": 0.0})
+        if rec["v"] is not None:
+            live = self.feed.ltp(ut)
+            if live and abs(rec["v"] - live) / live > 0.05:
+                if not rec.get("warned"):
+                    rec["warned"] = True
+                    log.error("3:00-3:30 pm average %s of underlying %s is more than 5%% from its price %s: not used", rec["v"], ut, live)
+                return None, False
+            return rec["v"], False
+        if time.time() - rec["first"] < self.EXP_AVG_WAIT:
+            return None, True
+        if not rec.get("warned"):
+            rec["warned"] = True
+            log.error("no 3:00-3:30 pm average for underlying %s on %s after %d s: settling on its price now", ut, expiry, self.EXP_AVG_WAIT)
+        return None, False
+
+    async def _fetch_expiry_averages(self, n):
+        """Ask the feed (off the event loop, outside the engine lock) for the 3:00-3:30 pm average of every
+        underlying that an expired, still unsettled NSE / BSE position needs. The half hour's last bar is
+        complete from 3:31 pm."""
+        if not getattr(self.feed, "has_expiry_average", False):
+            return
+        from datetime import date as _date
+        from .market_calendar import eq_new_rules
+        today, hm = n.date().isoformat(), n.strftime("%H:%M")
+        need = set()
+        db = SessionLocal()
+        try:
+            for p in db.query(Position).filter(Position.is_closed == False, Position.exchange.in_(["NFO", "BFO"])).all():   # noqa: E712
+                ins = self.feed.instruments.get(p.token)
+                if not p.qty or not p.expiry or ins is None or not self.expired(ins, p.exchange, p.expiry, n):
+                    continue
+                try:
+                    if not eq_new_rules(_date.fromisoformat(p.expiry)):
+                        continue
+                except ValueError:
+                    continue
+                if p.expiry == today and hm < "15:31":
+                    continue
+                ut = self.feed.index_token_for(ins.name) or -1
+                ui = self.feed.instruments.get(ut)
+                if ui is None or ui.segment != "INDICES":
+                    continue
+                rec = self._exp_avg.get((ut, p.expiry))
+                if rec and (rec["v"] is not None or time.time() - rec.get("last", 0) < 20):
+                    continue
+                need.add((ut, p.expiry))
+        finally:
+            db.close()
+        for ut, day in need:
+            rec = self._exp_avg.setdefault((ut, day), {"v": None, "first": time.time(), "last": 0.0})
+            rec["last"] = time.time()
+            try:
+                v = await asyncio.get_event_loop().run_in_executor(None, self.feed.expiry_average, ut, _date.fromisoformat(day))
+            except Exception:
+                log.exception("3:00-3:30 pm average of underlying %s failed", ut)
+                v = None
+            if v and v > 0:
+                rec["v"] = round(float(v), 2)
+                log.info("3:00-3:30 pm average of underlying %s on %s: %s", ut, day, rec["v"])
+
     async def _settle_expired(self):
         n = ist_now()
         today = n.date().isoformat()
         hm = n.strftime("%H:%M")
+        try:
+            await self._fetch_expiry_averages(n)
+        except Exception:
+            log.exception("expiry averages")
         async with self._lock:
             if self.week_hold:
                 return

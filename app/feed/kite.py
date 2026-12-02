@@ -345,6 +345,31 @@ class KiteFeed(PriceFeed):
                     KiteFeed._rq_done.pop(k, None)
             return [mine] if mine else None
 
+    has_expiry_average = True
+
+    def expiry_average(self, token: int, day):
+        """Average price of an underlying (an index, or a stock's NSE cash quote) from 3:00 to 3:30 pm on
+        `day`, from the broker's one-minute history. A stock: weighted by each minute's traded volume. An
+        index has no volume of its own: the mean of its 30 one-minute closing values. (The exchange works
+        the index out from each constituent's own weighted average, and a stock across all exchanges; this
+        comes within a few points of it.) None until the half hour's bars are (nearly) all there."""
+        if not self.kite or token not in self.instruments or not self.token_valid_today():
+            return None
+        from datetime import time as _t
+        rows = self.kite.historical_data(token, datetime.combine(day, _t(15, 0)), datetime.combine(day, _t(15, 29, 59)), "minute") or []
+        bars = []
+        for r in rows:
+            d = r.get("date")
+            d = d.replace(tzinfo=None) if hasattr(d, "replace") else None
+            if d is not None and d.date() == day and d.hour == 15 and d.minute < 30:
+                bars.append(r)
+        if len(bars) < 27:            # 30 minutes; a quiet stock can miss a minute or two
+            return None
+        vol = sum(float(r.get("volume") or 0) for r in bars)
+        if vol > 0:
+            return sum((float(r["high"]) + float(r["low"]) + float(r["close"])) / 3.0 * float(r.get("volume") or 0) for r in bars) / vol
+        return sum(float(r["close"]) for r in bars) / len(bars)
+
     def _quote_to_price(self, token: int, q):
         if not q or q.get("last_price") is None:
             return None

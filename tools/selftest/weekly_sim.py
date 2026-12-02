@@ -2241,6 +2241,97 @@ ok("three losers: the auto square-off charge is booked once per order of the sys
    f"{len(_sys3())} orders, charges {[l.amount for l in _chg3()]}")
 # ==== end of the Risk officer's block, 2 Dec 2026 =====================================================================
 
+# ==== NSE / BSE timing from 7 Dec 2026 (SEBI circular of 15 Oct 2026): close 3:45 pm, an expiring index contract stops
+# ==== at 3:30 pm, and index and stock contracts settle at the underlying's average price of 3:00 to 3:30 pm ===========
+from app import market_calendar as MC
+from datetime import date as _D
+_old = Instrument(900, "NIFTYOLDFUT", "NIFTY", "NFO", "NFO-FUT", "FUT", "2026-12-01", 0, 75, 0.05)
+ok("timing, up to 4 Dec 2026: NSE and BSE F&O close at 3:40 pm and an index contract expires at the close",
+   MC.close_time_str("NFO", _D(2026, 12, 4)) == "15:40" and MC.close_time_str("BFO", _D(2026, 12, 4)) == "15:40"
+   and not engine.expired(_old, now=datetime(2026, 12, 1, 15, 39)) and engine.expired(_old, now=datetime(2026, 12, 1, 15, 40)))
+ok("timing, from 7 Dec 2026: NSE and BSE F&O close at 3:45 pm; MCX and Currency are unchanged",
+   MC.close_time_str("NFO", _D(2026, 12, 7)) == "15:45" and MC.close_time_str("BFO", _D(2026, 12, 7)) == "15:45"
+   and MC.status("NFO", datetime(2026, 12, 7, 15, 44))["open"] and not MC.status("NFO", datetime(2026, 12, 7, 15, 45, 30))["open"]
+   and MC.close_time_str("MCX", _D(2026, 12, 7)) == MC.close_time_str("MCX", _D(2026, 12, 4)) and MC.expiry_time_str("CDS", _D(2026, 12, 7)) == "12:30",
+   f"{MC.close_time_str('NFO', _D(2026, 12, 7))} {MC.status('NFO', datetime(2026, 12, 7, 15, 44))}")
+W40 = W31 + timedelta(days=63)
+_xd = day(W40, 1, 12); _xe = _xd.date().isoformat()                     # a Tuesday: index and stock contracts expire
+XO, XF, XS, XSF = 61, 62, 63, 64
+feed.instruments[XO] = Instrument(XO, "NIFTYX26200CE", "NIFTY", "NFO", "NFO-OPT", "CE", _xe, 26200, 75, 0.05)
+feed.instruments[XF] = Instrument(XF, "NIFTYXFUT", "NIFTY", "NFO", "NFO-FUT", "FUT", _xe, 0, 75, 0.05)
+feed.instruments[XS] = Instrument(XS, "TESTCO", "TESTCO", "NSE", "INDICES", "EQ", "", 0, 1, 0.05)
+feed.instruments[XSF] = Instrument(XSF, "TESTCOXFUT", "TESTCO", "NFO", "NFO-FUT", "FUT", _xe, 0, 500, 0.05)
+_xat = lambda h, m: _xd.replace(hour=h, minute=m)
+ok("timing: on expiry day an index contract trades until 3:30 pm, a stock contract until 3:45 pm",
+   not engine.expired(feed.instruments[XO], now=_xat(15, 29)) and engine.expired(feed.instruments[XO], now=_xat(15, 30))
+   and not engine.expired(feed.instruments[XF], now=_xat(15, 29)) and engine.expired(feed.instruments[XF], now=_xat(15, 30))
+   and not engine.expired(feed.instruments[XSF], now=_xat(15, 44)) and engine.expired(feed.instruments[XSF], now=_xat(15, 45))
+   and not engine.expired(feed.instruments[F_NIFTY], now=_xat(15, 44)))
+at(_xd); px(nifty=26250); feed.set(XO, 80.0); feed.set(XF, 26260.0); feed.set(XS, 1000.0); feed.set(XSF, 1002.0)
+for _n in ("tm", "tmis"):
+    mk_user(_n, 9_000_000)
+trade("tm", XO, "BUY", 1); trade("tm", XF, "BUY", 1); trade("tm", XSF, "BUY", 1)
+trade("tmis", XF, "BUY", 1, product="MIS")
+_xq = lambda n, t: sum(p.qty for p in db.query(Position).filter_by(user_id=users[n].id, token=t, is_closed=False))
+for _p in db.query(Position).filter_by(user_id=users["tmis"].id).all():
+    _p.opened_at = _xd - IST                                             # opened today (on the simulated clock)
+db.commit()
+os.environ["PT_SESSION_END"] = "1"
+at(_xat(15, 19)); engine._consumed.clear(); run(engine.session_end_pass()); db.expire_all()
+_before = _xq("tmis", XF)
+at(_xat(15, 21)); engine._consumed.clear(); run(engine.session_end_pass()); db.expire_all()
+ok("timing: an intraday position in an index contract expiring today is squared off at 3:20 pm (ten minutes before ITS last moment), not at 3:35 pm",
+   _before == 75 and _xq("tmis", XF) == 0, f"{_before} -> {_xq('tmis', XF)}")
+os.environ.pop("PT_SESSION_END", None)
+_avg = {I_NIFTY: None, XS: None}
+feed.has_expiry_average = True; feed.expiry_average = lambda tok, d: _avg.get(tok)
+at(_xat(15, 30)); feed.set(I_NIFTY, 26290.0); feed.set(XS, 1003.0)
+trade("tm", XO, "SELL", 1, expect=False)                                 # the index contract has stopped trading
+trade("tm", XSF, "BUY", 1)                                               # the stock contract has not
+run(engine._settle_expired()); db.expire_all()
+ok("timing: at 3:30 pm the expired index contracts wait for the 3:00-3:30 pm average; they are not settled at the price of that moment",
+   _xq("tm", XO) == 75 and _xq("tm", XF) == 75 and _xq("tm", XSF) == 1000, f"{_xq('tm', XO)} {_xq('tm', XF)} {_xq('tm', XSF)}")
+_avg[I_NIFTY] = 26244.4
+at(_xat(15, 31)); run(engine._settle_expired()); db.expire_all()
+_xl = {l.note: l for l in db.query(Ledger).filter_by(user_id=users["tm"].id, kind="EXPIRY_SETTLEMENT").all()}
+ok("timing: the index option is settled against the average (26,244.40 -> 44.40), not the last index value (26,290 -> 90)",
+   _xq("tm", XO) == 0 and any(n.startswith("NIFTYX26200CE") and n.endswith("settled @ 44.4") for n in _xl), str(list(_xl)))
+ok("timing: the index future is settled at the average 26,244.40",
+   _xq("tm", XF) == 0 and any(n.startswith("NIFTYXFUT") and n.endswith("settled @ 26244.4") for n in _xl), str(list(_xl)))
+ok("timing: the stock future is still open and tradable until 3:45 pm", _xq("tm", XSF) == 1000 and engine.tradable_now(feed.instruments[XSF]))
+_avg[XS] = 998.25
+at(_xat(15, 45)); run(engine._settle_expired()); db.expire_all()
+_xl = {l.note: l for l in db.query(Ledger).filter_by(user_id=users["tm"].id, kind="EXPIRY_SETTLEMENT").all()}
+ok("timing: at 3:45 pm the stock future is settled at the stock's 3:00-3:30 pm average (998.25), not its last price (1,003)",
+   _xq("tm", XSF) == 0 and any(n.startswith("TESTCOXFUT") and n.endswith("settled @ 998.25") for n in _xl), str(list(_xl)))
+_tl = db.query(Ledger).filter_by(user_id=users["tm"].id).order_by(Ledger.id.desc()).first()
+ok("timing: after the settlements the coins equal the last ledger line", near(users["tm"].balance, _tl.balance_after, 0.011), f"{users['tm'].balance} vs {_tl.balance_after}")
+# the average never arrives -> after the wait the contract is settled on the underlying's own price, as before
+_xd2 = day(W40, 2, 12); _xe2 = _xd2.date().isoformat(); XF2, XF3 = 65, 66
+feed.instruments[XF2] = Instrument(XF2, "NIFTYYFUT", "NIFTY", "NFO", "NFO-FUT", "FUT", _xe2, 0, 75, 0.05)
+at(_xd2); px(nifty=26300); feed.set(XF2, 26305.0); _avg[I_NIFTY] = None
+trade("tm", XF2, "BUY", 1)
+at(_xd2.replace(hour=15, minute=31)); feed.set(I_NIFTY, 26310.0)
+_w0 = engine.EXP_AVG_WAIT
+run(engine._settle_expired()); db.expire_all(); _waiting = _xq("tm", XF2)
+engine.EXP_AVG_WAIT = 0
+run(engine._settle_expired()); db.expire_all()
+_xl = [l.note for l in db.query(Ledger).filter_by(user_id=users["tm"].id, kind="EXPIRY_SETTLEMENT").all()]
+ok("timing: when no average can be had the contract waits, and after the wait it is settled on the index itself (26,310) rather than left open",
+   _waiting == 75 and _xq("tm", XF2) == 0 and any(n.startswith("NIFTYYFUT") and n.endswith("settled @ 26310.0") for n in _xl), f"{_waiting} {_xl[-2:]}")
+engine.EXP_AVG_WAIT = _w0
+# an average that is far from the market is not used
+_xd3 = day(W40, 3, 12); _xe3 = _xd3.date().isoformat()
+feed.instruments[XF3] = Instrument(XF3, "NIFTYZFUT", "NIFTY", "NFO", "NFO-FUT", "FUT", _xe3, 0, 75, 0.05)
+at(_xd3); px(nifty=26300); feed.set(XF3, 26305.0); trade("tm", XF3, "BUY", 1)
+_avg[I_NIFTY] = 20000.0
+at(_xd3.replace(hour=15, minute=31)); feed.set(I_NIFTY, 26320.0); run(engine._settle_expired()); db.expire_all()
+_xl = [l.note for l in db.query(Ledger).filter_by(user_id=users["tm"].id, kind="EXPIRY_SETTLEMENT").all()]
+ok("timing: an average more than 5% away from the index is not used (settled on the index, 26,320)",
+   _xq("tm", XF3) == 0 and any(n.startswith("NIFTYZFUT") and n.endswith("settled @ 26320.0") for n in _xl), str(_xl[-2:]))
+feed.has_expiry_average = False
+# ==== end of the timing block =========================================================================================
+
 if __name__ == "__main__":
     print(f"\nWEEKLY SIMULATION: {checks['pass']} passed, {checks['fail']} failed")
     sys.exit(1 if checks["fail"] else 0)

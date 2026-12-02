@@ -985,7 +985,8 @@ def expiries(exchange: str, name: str, user: User = Depends(current_user)):
     from .engine import ist_now
     n = ist_now(); today = n.date().isoformat()
     from .market_calendar import expiry_time_str
-    close = expiry_time_str(exchange)
+    from .feed.base import kind_of
+    close = expiry_time_str(exchange, n.date(), index=(exchange in ("NFO", "BFO") and kind_of(exchange, name) == "index"))
     out = [e for e in feed.expiries(exchange, name) if e > today or (e == today and n.strftime("%H:%M") < close)]
     return out
 
@@ -2574,6 +2575,29 @@ def admin_probe(admin: User = Depends(current_admin), db: Session = Depends(get_
     except Exception:
         hist = []
     return {"last": last, "history": hist, "runs_at": _probe.RUN_AT, "telegram": _tg_ready()}
+
+
+@app.get("/api/admin/expiry-average")
+async def admin_expiry_average(name: str, day: str = "", admin: User = Depends(current_admin)):
+    """Owner's check of the settlement price rule of 7 Dec 2026: the 3:00-3:30 pm average of an underlying
+    (NIFTY, SENSEX, a stock) on a day, as the feed gives it, next to its price now. Read-only."""
+    from datetime import date as _date
+    from .engine import ist_now
+    try:
+        d = _date.fromisoformat(day) if day else ist_now().date()
+    except ValueError:
+        raise HTTPException(400, "Day must look like 2026-12-08")
+    ut = feed.index_token_for(name.strip().upper())
+    ui = feed.instruments.get(ut) if ut else None
+    if ui is None or ui.segment != "INDICES":
+        raise HTTPException(404, "No index or stock of that name")
+    try:
+        v = await asyncio.get_event_loop().run_in_executor(None, feed.expiry_average, ut, d)
+    except Exception as e:
+        log.exception("expiry average")
+        return {"name": ui.name, "day": d.isoformat(), "average": None, "error": type(e).__name__, "price_now": feed.ltp(ut)}
+    return {"name": ui.name, "day": d.isoformat(), "average": round(v, 2) if v else None, "price_now": feed.ltp(ut),
+            "supported": bool(getattr(feed, "has_expiry_average", False))}
 
 
 @app.get("/api/admin/watch")

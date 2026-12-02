@@ -3002,3 +3002,22 @@ about ₹10,500 in his favour. A market order could fill on a price up to 5 minu
 - 2 Dec 20:10 IST: owner's decision — no market slippage on limit orders (they fill at the book price within their limit); market orders and triggered stops only. Known and told to the owner: a limit order priced through the market avoids the slippage. run.sh 337/0 x2, masters 92/0 x2, guard 45/0 x2 (weekly sim and browser checks not rerun: they run with slippage off / do not touch this line). Released.
 - 2 Dec 21:00 IST: owner chose option C for limit orders (his example: limit sell 100, buyers 100.10 -> 100.08; buyers 100 -> 100; buyers 99.98 -> no fill; market sell at 100 -> 99.98). A limit order the market has reached carries the slippage on the book price, capped at its limit. Full gate: run.sh 337/0 x2, masters 92/0 x2, guard 48/0 x2, weekly 6898/0, screens 33/0, site 328/0, user/master view sweep 30 places no trace. Released. Open gaps told to the owner: hedge in another contract inside the holding time; crypto/forex outside the fresh-price and slippage rules; exits refused while no fresh quote can be had; no slippage on options under about Rs 25.
 - 2 Dec 21:50 IST: re-check at the owner's request. Found: the fresh-price fetch served one waiting order per second and refused the rest ('try again'). Fixed: one broker request now carries every contract being waited for (stand-in broker test: 8 users at once served by 2 requests, each got his own contract, 1.05 s between requests, recovers after a broker error). A failed fetch can no longer raise a server error. run.sh 337/0, guard 48/0, masters 92/0 on 4 of 5 runs; one run printed no masters line and passed when repeated (not reproduced; its time limit raised 300 -> 600 s). Released.
+
+## 3 Dec 2026 — NSE / BSE timing change of 7 Dec 2026 (owner: "keep in mind the change of timing")
+Source: SEBI circular HO/47/11/11(3)2025-MRD-POD2/I/23843/2026 (15 Oct 2026), NSE circulars of 6 Nov 2026.
+From Mon 7 Dec 2026 (app/market_calendar.py, date-gated; nothing changes before):
+- NFO / BFO close 3:45 pm (was 3:40). An expiring INDEX contract stops and is settled at 3:30 pm on its expiry
+  day; an expiring stock contract trades to 3:45 pm. MCX and Currency unchanged.
+- NFO / BFO contracts settle at the underlying's 3:00-3:30 pm average (feed.expiry_average: broker one-minute
+  history; a stock weighted by volume, an index the mean of its 30 minute values — an approximation of the
+  exchange's figure, which works from each constituent's own average). The contract waits for it from 3:30
+  (bars complete at 3:31); if it has not come after 10 minutes, or is more than 5% from the underlying, the
+  contract settles on the underlying's own price as before and the log says so.
+- An intraday position in a contract expiring today is squared off 10 minutes before that contract's own last
+  moment (3:20 pm for an index contract).
+- Trading watch moved 15:45 -> 15:50. GET /api/admin/expiry-average?name=NIFTY&day=... lets the owner see the
+  average the feed gives (read-only).
+Gate: run.sh 337/0 on today's rules and 337/0 with the new rules switched on (PT_EQ_NEW_FROM), masters 92/0 x2,
+guard 48/0 x2, timing 9/0 x2, weekly 6910/0 (12 new timing checks), screens 33/0, site 328/0.
+NOT yet checked on live: that the broker's history answers for index and stock cash tokens (Chrome was not
+reachable). To do before Mon 7 Dec via /api/admin/expiry-average. First expiry under the new rule: Tue 8 Dec.

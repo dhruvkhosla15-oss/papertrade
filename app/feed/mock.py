@@ -163,6 +163,15 @@ class MockFeed(PriceFeed):
         p = max(ins.tick_size, round(p / ins.tick_size) * ins.tick_size)
         return round(p, 2)
 
+    expiry_avg: dict = {}  # tests: underlying token -> its 3:00-3:30 pm average on an expiry day (None = not known yet)
+
+    @property
+    def has_expiry_average(self):
+        return bool(self.expiry_avg)
+
+    def expiry_average(self, token, day):
+        return self.expiry_avg.get(token)
+
     no_quote = set()       # tests: contracts the source cannot quote fresh
     stale = set()          # tests: contracts whose stream has stopped (no new price until a fresh quote is asked for)
 

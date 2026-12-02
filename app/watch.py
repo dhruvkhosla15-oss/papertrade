@@ -1,6 +1,6 @@
 """Trading watch (owner's decision, 2 Dec 2026).
 
-Once a day, at 15:45 India time, every real account's trades of the last 24 hours are looked at, and the owner
+Once a day, at 15:50 India time, every real account's trades of the last 24 hours are looked at, and the owner
 is told on Telegram about any account that trades like the one that prompted this:
   * many quick wins: at least watch_min_closes trades closed, at least watch_win_pct % of them won, and a
     typical (median) holding time of at most watch_hold_sec seconds;
@@ -21,7 +21,7 @@ from . import watchdog as _wd
 
 log = logging.getLogger("watch")
 
-RUN_AT = os.getenv("PT_WATCH_AT", "15:45")          # India time
+RUN_AT = os.getenv("PT_WATCH_AT", "15:50")          # India time, after the NSE / BSE close (3:45 pm from 7 Dec 2026)
 KITE_EXCHANGES = ("NFO", "BFO", "MCX", "CDS")
 
 

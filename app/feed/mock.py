@@ -163,6 +163,16 @@ class MockFeed(PriceFeed):
         p = max(ins.tick_size, round(p / ins.tick_size) * ins.tick_size)
         return round(p, 2)
 
+    no_quote = set()       # tests: contracts the source cannot quote fresh
+    stale = set()          # tests: contracts whose stream has stopped (no new price until a fresh quote is asked for)
+
+    def refresh_quote(self, token):
+        p = self.prices.get(token)
+        if not p or token in self.no_quote:
+            return None
+        self.stale.discard(token)
+        return [dict(p, ts=time.time())]
+
     def candles(self, token, interval):
         ins = self.instruments.get(token)
         if not ins:
@@ -216,6 +226,8 @@ class MockFeed(PriceFeed):
                 ins = self.instruments.get(t)
                 if ins is None or ins.name not in self.spot or t >= 5_000_000_000:
                     continue                      # crypto/forex tokens are priced by their own feeds
+                if t in self.stale:
+                    continue
                 ltp = self._price(ins)
                 prev = self.prices.get(t, {})
                 close = prev.get("close") or ltp * (1 + random.uniform(-0.01, 0.01))

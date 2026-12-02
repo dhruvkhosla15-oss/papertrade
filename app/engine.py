@@ -352,6 +352,113 @@ class Engine:
         return bool(self.feed.connected)
 
     # ---- liquidity / order book ------------------------------------------------
+    THIN_EXCHANGES = ("NFO", "BFO", "MCX", "CDS")
+    # Order guard (owner's decision, 2 Dec 2026): key -> (environment override, default, lowest, highest).
+    # The owner changes them on the Settings page; 0 switches a rule off.
+    GUARD = {"order_delay_sec": ("PT_ORDER_DELAY_SEC", 1.5, 0.0, 10.0),        # every order waits this long before its fill
+             "fresh_price_sec": ("PT_FRESH_PRICE_SEC", 3.0, 0.0, 60.0),        # no fill on a price older than this
+             "order_gap_sec": ("PT_ORDER_GAP_SEC", 1.0, 0.0, 10.0),            # one order per account per this long
+             "fut_max_spread_pct": ("PT_FUT_MAX_SPREAD_PCT", 0.15, 0.0, 5.0),  # new futures position: widest buy/sell gap
+             "fut_max_trade_age_sec": ("PT_FUT_MAX_TRADE_AGE_SEC", 120.0, 0.0, 3600.0),   # ... and last trade at most this old
+             "market_slippage_pct": ("PT_MARKET_SLIPPAGE_PCT", 0.02, 0.0, 1.0),   # market fills: this much worse than the book
+             "min_hold_sec": ("PT_MIN_HOLD_SEC", 60.0, 0.0, 3600.0)}   # a position cannot be reduced or closed sooner than this
+
+    def hold_left(self, db: Session, user, token: int, cur: int):
+        """Minimum holding time (owner's decision, 2 Dec 2026): a position may be reduced or closed by its user only
+        min_hold_sec after it was last opened or added to. Returns (seconds still to wait, time of that trade) or
+        (0, None). Any market. The automatic square-off, the expiry settlement and a Master's Square off never wait."""
+        if not cur:
+            return 0, None
+        from .probe import is_probe
+        if is_probe(getattr(user, "username", "") or ""):
+            return 0, None
+        need = self.guard_settings(db)["min_hold_sec"]
+        if need <= 0 or not self.hold_started():
+            return 0, None
+        t = (db.query(Trade.created_at).filter_by(user_id=user.id, token=token, side="BUY" if cur > 0 else "SELL")
+             .order_by(Trade.id.desc()).first())
+        if not t or not t[0]:
+            return 0, None
+        left = need - (datetime.utcnow() - t[0]).total_seconds()
+        return (left, t[0]) if left > 0 else (0, None)
+
+    HOLD_FROM = "2026-12-07T08:00"      # India time. The owner asked for the rule to be announced on Monday morning (7 Dec 2026)
+
+    def hold_started(self) -> bool:
+        """The holding-time rule begins at HOLD_FROM (PT_MIN_HOLD_FROM overrides), when every user is told about it."""
+        import os
+        try:
+            start = datetime.fromisoformat(os.environ.get("PT_MIN_HOLD_FROM") or self.HOLD_FROM)
+        except ValueError:
+            start = datetime.fromisoformat(self.HOLD_FROM)
+        return datetime.utcnow() + timedelta(hours=5, minutes=30) >= start
+
+    def hold_text(self, left: float, opened: datetime, need: float) -> str:
+        ist = lambda d: (d + timedelta(hours=5, minutes=30)).strftime("%I:%M:%S %p").lstrip("0").lower()
+        secs = max(1, int(left + 0.999))
+        return (f"You opened this position at {ist(opened)}. It can be reduced or closed from {ist(opened + timedelta(seconds=need))} "
+                f"— {secs} second{'s' if secs != 1 else ''} to go. Every position is held for at least {int(need)} seconds")
+
+    def slip(self, db: Session, user, ins, side: str, px: float, limit: float = None):
+        """Slippage on a user's market fill (owner's decision, 2 Dec 2026). Our book is a snapshot: a real market
+        order of this size would move the price and lose a little to the queue, ours did not, and a quick scalper
+        lived on that difference. A buy is filled market_slippage_pct % above the book price, a sell that much
+        below, on NSE / BSE / MCX / Currency. A limit order that fills at once is never filled worse than its own
+        limit. Not applied to the automatic square-off or the expiry settlement, nor to the daily check's accounts.
+        Returns (price, text for the order's note)."""
+        if ins.exchange not in self.THIN_EXCHANGES or px is None:
+            return px, ""
+        from .probe import is_probe
+        if is_probe(getattr(user, "username", "") or ""):
+            return px, ""
+        pct = self.guard_settings(db)["market_slippage_pct"]
+        if pct <= 0:
+            return px, ""
+        nd = 4 if ins.exchange == "CDS" else 2
+        new = round(px * (1 + pct / 100.0) if side == "BUY" else px * (1 - pct / 100.0), nd)
+        if limit:
+            new = min(new, limit) if side == "BUY" else max(new, limit)
+        new = max(new, ins.tick_size or 0.01)
+        if abs(new - px) < 10 ** -nd / 2:
+            return px, ""
+        return new, f"; market slippage {pct:g}%: {px:g} → {new:g}"
+
+    def guard_settings(self, db: Session) -> dict:
+        import os
+        out = {}
+        for k, (env, dflt, lo, hi) in self.GUARD.items():
+            try:
+                v = float(get_setting(db, k, os.environ.get(env, str(dflt))) or 0)
+            except (TypeError, ValueError):
+                v = dflt
+            out[k] = max(lo, min(hi, v))
+        return out
+
+    def thin_futures_check(self, db: Session, ins):
+        """Owner's decision of 2 Dec 2026: a NEW futures position (or adding to one) on NSE / BSE / MCX / Currency
+        is refused while the contract is too thin to price fairly — the gap between the best buying and selling
+        price is wider than fut_max_spread_pct, or nobody has traded it for fut_max_trade_age_sec seconds (GUARD above).
+        A trader had been scalping thin stock futures (BOSCH, POWERINDIA) on quotes that the exchange had
+        already moved past. Exits, stop-losses and the automatic square-off are never refused by this."""
+        if ins.instrument_type != "FUT" or ins.exchange not in self.THIN_EXCHANGES or not self.market_open(ins.exchange):
+            return
+        tick = self.feed.prices.get(ins.token) or {}
+        g = self.guard_settings(db)
+        max_spread, max_age = g["fut_max_spread_pct"], g["fut_max_trade_age_sec"]
+        bid, ask = tick.get("bid"), tick.get("ask")
+        if max_spread > 0 and bid and ask and ask > bid:
+            spread = (ask - bid) / ((ask + bid) / 2) * 100
+            if spread > max_spread:
+                raise EngineError(f"Too little trading in this contract right now: the gap between the buying price {bid:g} and the selling price "
+                                  f"{ask:g} is {spread:.2f}%, more than the {max_spread:g}% allowed for a new futures position — try again "
+                                  "in a moment, or choose a more actively traded contract. You can always exit what you hold")
+        ltt = tick.get("ltt")
+        if max_age > 0 and ltt and time.time() - ltt > max_age:
+            mins = int((time.time() - ltt) // 60)
+            ago = f"{mins} minute{'s' if mins != 1 else ''}" if mins else f"{int(time.time() - ltt)} seconds"
+            raise EngineError(f"Nobody has traded this contract for {ago} — a new futures position needs a trade in the last "
+                              f"{int(max_age)} seconds. Try again in a moment, or choose a more actively traded contract. You can always exit what you hold")
+
     def liquidity_settings(self, db: Session):
         on = (get_setting(db, "liquidity_check", "true") or "true").lower() == "true"
         self._mark_at_book = on
@@ -625,7 +732,7 @@ class Engine:
     # ---- orders ----------------------------------------------------------------
     def place_order(self, db: Session, user: User, token: int, side: str, lots: int,
                     order_type: str = "MARKET", limit_price: float = None, trigger_price: float = None,
-                    leverage: float = None, validity: str = "DAY", product: str = None) -> Order:
+                    leverage: float = None, validity: str = "DAY", product: str = None, forced: bool = False) -> Order:
         ins = self.feed.instruments.get(token)
         if not ins or ins.segment == "INDICES":
             raise EngineError("This contract cannot be traded — it may have expired or been taken off the list. Choose another one in the Market tab")
@@ -668,7 +775,13 @@ class Engine:
         from . import access as _access
         _cur = pcur.qty if pcur else 0
         _signed = lots * ins.lot_size * (1 if side == "BUY" else -1)
-        if not (_cur and (_cur > 0) != (_signed > 0) and abs(_signed) <= abs(_cur)):
+        _opening = not (_cur and (_cur > 0) != (_signed > 0) and abs(_signed) <= abs(_cur))
+        if order_type == "MARKET" and not forced and _cur and (_cur > 0) != (_signed > 0):
+            # (a stop-loss or a target may be placed at once; it waits out the holding time before it can fill)
+            _left, _at = self.hold_left(db, user, token, _cur)
+            if _left > 0:
+                raise EngineError(self.hold_text(_left, _at, self.guard_settings(db)["min_hold_sec"]))
+        if _opening:
             _access.options_flat_check(self, db, user)
             _no = _access.refusal(db, user, ins)
             if _no:
@@ -698,6 +811,8 @@ class Engine:
             raise EngineError(self._closed_text(ins.exchange))
         if self.expired(ins):
             raise EngineError("This contract has expired — choose a later one in the Market tab. Open positions in it are settled automatically")
+        if _opening and order_type != "SL":      # a stop-loss entry fills later, on a price of its own
+            self.thin_futures_check(db, ins)
         cry = getattr(self.feed, "crypto", None)
         # A feed that is connected but has gone silent is as good as down: its prices stand still while
         # the real market moves (see quiet() in the feeds).
@@ -797,11 +912,13 @@ class Engine:
                 raise
             if filled < qty:
                 order.qty = filled; order.lots = filled // ins.lot_size
+            px, _sl = self.slip(db, user, ins, side, px)
+            note = (note or "") + _sl
             self._fill(db, user, order, px)
             if note and order.status == "FILLED":
                 order.reason = note
             if order.status == "FILLED":
-                order.fill_price = px  # always the counterparty price, never LTP
+                order.fill_price = px  # the counterparty price (with the market slippage), never LTP
         else:
             # reserve margin for the opening part so user can't over-commit
             ref_price = limit_price if order_type == "LIMIT" else ltp
@@ -991,6 +1108,8 @@ class Engine:
         pos = self._position(db, o.user_id, o.token)
         cur = pos.qty if pos else 0
         signed = o.qty if o.side == "BUY" else -o.qty
+        if cur and (cur > 0) != (signed > 0) and self.hold_left(db, db.get(User, o.user_id), o.token, cur)[0] > 0:
+            return False       # minimum holding time: a stop-loss or target keeps waiting until the position may be closed
         if cur and (cur > 0) != (signed > 0) and abs(signed) <= abs(cur):
             return True
         lim = getattr(ins, "pos_limit", 0) or 0
@@ -1074,6 +1193,8 @@ class Engine:
                                 try:
                                     fill_at, note, _f = self.book_fill(db, ins, o.side, o.qty, limit_price=o.limit_price)
                                     note = note.split("; partial:")[0]
+                                    fill_at, _sl = self.slip(db, db.get(User, o.user_id), ins, o.side, fill_at, limit=o.limit_price)
+                                    note += _sl
                                 except EngineError:
                                     continue       # depth at our price already taken — keep waiting
                                 if _f < o.qty:
@@ -1099,6 +1220,7 @@ class Engine:
                                 continue
                             try:
                                 fill_at, _n, _f = self.book_fill(db, ins, o.side, o.qty)
+                                fill_at, _sl = self.slip(db, db.get(User, o.user_id), ins, o.side, fill_at)   # a triggered stop is a market order
                                 if _f < o.qty:
                                     # Fewer lots are on offer than the stop asks for. The rest used to be dropped
                                     # without a word: a stop for 7 crude lots that met 2 visible lots sold 2 and
@@ -1116,6 +1238,7 @@ class Engine:
                                     o.qty = _f; o.lots = _f // ins.lot_size
                                     note = f"partial: {_f // ins.lot_size} lots filled, {rest // ins.lot_size} still open"
                                     part = True
+                                note = (note + _sl) if note else _sl.lstrip("; ")
                             except EngineError as err:
                                 o.status = "REJECTED"; o.reason = f"Stop-loss triggered but {err}"; o.margin_blocked = 0.0
                                 db.commit()

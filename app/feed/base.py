@@ -161,6 +161,10 @@ class PriceFeed:
         p = self.prices.get(token)
         return p["ltp"] if p else None
 
+    def refresh_quote(self, token: int):
+        """A fresh price snapshot straight from the source, or None when this feed cannot give one."""
+        return None
+
     def tick_age(self, token: int) -> Optional[float]:
         p = self.prices.get(token)
         return time.time() - p["ts"] if p else None

@@ -11,7 +11,7 @@ DATA="${PT_SELFTEST_DIR:-/tmp/lfx-selftest}"; [ "${PT_SELFTEST_FRESH:-1}" = "1" 
 pkill -f "uvicorn app.main:app --port 8001" 2>/dev/null; pkill -f fake_crypto_feed.py 2>/dev/null; pkill -f fake_forex_feed.py 2>/dev/null; sleep 1
 (python3 "$HERE/fake_crypto_feed.py" >/dev/null 2>&1 &)
 (python3 "$HERE/fake_forex_feed.py" >/dev/null 2>&1 &)
-(PT_FEED=mock PT_DATA_DIR="$DATA" PT_CANONICAL_HOST=www.limefx.in PT_PROBE_AT=99:99 PT_WEEK_TEST=1 PT_ACCESS_ALL=1 PT_STRICT_LIQ_GRACE_MIN=0 \
+(PT_MIN_HOLD_SEC=0 PT_MIN_HOLD_FROM=2026-01-01T00:00 PT_FEED=mock PT_DATA_DIR="$DATA" PT_CANONICAL_HOST=www.limefx.in PT_PROBE_AT=99:99 PT_WEEK_TEST=1 PT_ACCESS_ALL=1 PT_STRICT_LIQ_GRACE_MIN=0 \
  PT_DELTA_REST=http://localhost:8765 PT_DELTA_WS=ws://localhost:8765 PT_CTRADER_WS=ws://localhost:8766 \
  PT_CTRADER_CLIENT_ID=cid PT_CTRADER_CLIENT_SECRET=csec PT_CTRADER_ACCOUNT=10135462 PT_CTRADER_TOKEN=tok-ok \
  python3 -m uvicorn app.main:app --port 8001 >"$DATA/server.log" 2>&1 &)
@@ -43,6 +43,11 @@ if [ "${PT_MASTERS_CHECK:-1}" != "0" ]; then
   # login is switched off again here, in the private copy's throw-away database only.
   python3 -c "import sqlite3, sys; c = sqlite3.connect(sys.argv[1], timeout=30); c.execute(\"update users set totp_enabled = 0, totp_secret = '' where username = 'admin'\"); c.commit()" "$DATA/papertrade.db"
   timeout 300 python3 "$HERE/masters_check.py" 2>&1 | grep -E "^FAIL|^MASTERS|Traceback|Error"
+  [ "${PIPESTATUS[0]}" != "0" ] && RC=1
+fi
+# Order guard and trading watch (2 Dec 2026): late prices, the wait before a fill, one order a second, thin futures.
+if [ "${PT_GUARD_CHECK:-1}" != "0" ]; then
+  timeout 480 python3 "$HERE/guard_check.py" 2>&1 | grep -E "^FAIL|^GUARD|Traceback|Error"
   [ "${PIPESTATUS[0]}" != "0" ] && RC=1
 fi
 grep -c "Traceback" "$DATA/server.log" | sed 's/^/server tracebacks: /'

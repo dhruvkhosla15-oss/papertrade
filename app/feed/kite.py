@@ -287,8 +287,54 @@ class KiteFeed(PriceFeed):
         threading.Thread(target=tell, daemon=True).start()
         return True
 
+    _rq_lock = threading.Lock()
+    _rq_last = 0.0
+
+    def refresh_quote(self, token: int):
+        """A fresh snapshot of one contract (price and order book) straight from the broker, for an order whose
+        streamed price is a few seconds old (owner's decision of 2 Dec 2026: no fill on an old price). The
+        broker allows about one such request a second; a request that would have to wait more than two seconds
+        gives up. Returns the price in the same shape as a streamed one, or None. Runs off the event loop."""
+        ins = self.instruments.get(token)
+        if not ins or not self.kite:
+            return None
+        deadline = time.time() + 2.0
+        with self._rq_lock:
+            wait = KiteFeed._rq_last + 1.05 - time.time()
+            if wait > 0:
+                if time.time() + wait > deadline:
+                    return None
+                time.sleep(wait)
+            KiteFeed._rq_last = time.time()
+            try:
+                key = f"{ins.exchange}:{ins.symbol}"
+                q = (self.kite.quote([key]) or {}).get(key)
+            except Exception as e:
+                log.warning("fresh quote failed %s: %s", ins.symbol, e)
+                return None
+        if not q or q.get("last_price") is None:
+            return None
+        lt = q.get("last_trade_time")
+        if isinstance(lt, datetime) and lt.tzinfo is None:
+            # the broker's REST answers carry India time without a zone; the stream's times are already right
+            from datetime import timezone
+            q["last_trade_time"] = lt.replace(tzinfo=timezone(timedelta(hours=5, minutes=30)))
+        t = {"instrument_token": token, "last_price": q["last_price"], "ohlc": q.get("ohlc") or {},
+             "depth": q.get("depth") or {}, "last_trade_time": q.get("last_trade_time"),
+             "total_buy_quantity": q.get("buy_quantity"), "total_sell_quantity": q.get("sell_quantity")}
+        if q.get("volume") is not None:
+            t["volume_traded"] = q["volume"]
+        if q.get("oi") is not None:
+            t["oi"] = q["oi"]
+        return self._parse_ticks([t])
+
     def _on_ticks(self, ws, ticks):
         # runs in ticker thread; hand to asyncio loop
+        out = self._parse_ticks(ticks)
+        if self.loop:
+            self.loop.call_soon_threadsafe(lambda: [self._publish(d) for d in out])
+
+    def _parse_ticks(self, ticks):
         out = []
         for t in ticks:
             d = {"token": t["instrument_token"], "ltp": float(t["last_price"])}
@@ -322,8 +368,7 @@ class KiteFeed(PriceFeed):
                 except Exception:
                     pass
             out.append(d)
-        if self.loop:
-            self.loop.call_soon_threadsafe(lambda: [self._publish(d) for d in out])
+        return out
 
     def _subscribe(self, tokens):
         if self.ticker and self.connected:

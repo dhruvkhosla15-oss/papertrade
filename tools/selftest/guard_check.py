@@ -1,0 +1,287 @@
+"""Order guard and trading watch (owner's decision, 2 Dec 2026). Run against the private copy:
+   tools/selftest/run.sh keep ; python3 tools/selftest/guard_check.py
+Prints one line per check and 'GUARD n passed, m failed'. Nothing here touches the live site."""
+import os, sys, time, secrets, subprocess, threading, pathlib, json
+import httpx
+
+BASE = "http://localhost:8001"
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+res = []
+
+
+def ok(name, cond, info=""):
+    res.append(bool(cond)); print("PASS" if cond else "FAIL", "|", name, "|", info if not cond else "")
+
+
+def login(u, p, new=None):
+    c = httpx.Client(base_url=BASE, timeout=120)
+    r = c.post("/api/login", json={"username": u, "password": p})
+    assert r.status_code == 200, (u, r.status_code, r.text)
+    if new:
+        assert c.post("/api/password", json={"old_password": p, "new_password": new}).status_code == 200
+    return c
+
+
+def settings(c, **kw):
+    cur = c.get("/api/admin/settings").json()
+    body = {"margin_pct": cur["margin_pct"], **kw}
+    r = c.post("/api/admin/settings", json=body)
+    assert r.status_code == 200, r.text
+
+
+tag = secrets.token_hex(3)
+own = login("admin", "admin123")
+s = own.get("/api/admin/settings").json()
+ok("owner's settings show the guard at its defaults",
+   (s.get("order_delay_sec"), s.get("fresh_price_sec"), s.get("order_gap_sec"), s.get("fut_max_spread_pct"), s.get("fut_max_trade_age_sec"), s.get("market_slippage_pct"))
+   == (1.5, 3.0, 1.0, 0.15, 120.0, 0.02) and s.get("min_hold_sec") == 0,      # run.sh starts the copy with the holding time off
+   json.dumps({k: s.get(k) for k in ("order_delay_sec", "fresh_price_sec", "order_gap_sec", "fut_max_spread_pct", "fut_max_trade_age_sec")}))
+pg = own.get("/admin").text
+ok("the Settings page has the seven guard fields", all(f'id="{i}"' in pg for i in ("gDelay", "gFresh", "gGap", "gSpread", "gAge", "gSlip", "gHold")))
+
+un = f"gu{tag}"
+uid = own.post("/api/admin/users", json={"username": un, "password": "first123", "display_name": "Guard user", "initial_coins": 5000000}).json()["id"]
+u = login(un, "first123", "mine12345")
+futs = u.get("/api/futures", params={"exchange": "NFO", "name": "NIFTY"}).json()
+T = futs[0]["token"]
+
+
+def order(c, side="BUY", lots=1, **kw):
+    t0 = time.time()
+    r = c.post("/api/orders", json={"token": T, "side": side, "lots": lots, "order_type": "MARKET", **kw})
+    return r, time.time() - t0
+
+
+def held():
+    return sum(p["lots"] for p in u.get("/api/positions").json() if p["token"] == T)
+
+
+time.sleep(1.2)
+r, dt = order(u)
+ok("a market order is filled", r.status_code == 200 and r.json()["order"]["status"] == "FILLED", r.text[:200])
+ok("...and only after the 1.5-second wait", dt >= 1.45, f"{dt:.2f}s")
+
+time.sleep(1.1)
+out = []
+th = [threading.Thread(target=lambda: out.append(order(u)[0].status_code)) for _ in range(2)]
+[t.start() for t in th]; [t.join() for t in th]
+ok("two orders pressed together: one goes through, the other is told to wait", sorted(out) == [200, 429], str(out))
+th = threading.Thread(target=lambda: order(u)); th.start(); time.sleep(0.3)
+r, _ = order(u); th.join()
+ok("an order straight after the last one is refused with a plain message", r.status_code == 429 and "wait a moment" in r.text, r.text[:200])
+time.sleep(1.1)
+r, _ = order(u, side="SELL")
+ok("one second later the next order goes through", r.status_code == 200, r.text[:200])
+
+# ---- late prices ----
+time.sleep(1.1)
+own.post("/api/admin/test/stale", params={"token": T})
+time.sleep(4.5)
+before = held()
+r, _ = order(u)
+ok("a price several seconds old is fetched fresh, and the order is filled on it", r.status_code == 200 and r.json()["order"]["status"] == "FILLED", r.text[:200])
+ok("...and the position grew by the one lot", held() == before + 1, f"{before} -> {held()}")
+time.sleep(1.1)
+own.post("/api/admin/test/stale", params={"token": T, "no_quote": True})
+time.sleep(4.5)
+before = held()
+r, _ = order(u)
+ok("no fresh price to be had: the order is refused with 'try again', nothing filled", r.status_code == 400 and "few seconds old" in r.text and held() == before, r.text[:200])
+pos = [p for p in u.get("/api/positions").json() if p["token"] == T]
+time.sleep(1.1)
+r = u.post(f"/api/positions/{pos[0]['id']}/close")
+ok("an Exit on a late price is refused the same way (no exit at an old price)", r.status_code == 400 and "few seconds old" in r.text, r.text[:200])
+own.post("/api/admin/test/stale", params={"token": T, "no_quote": False})
+time.sleep(4.5)
+r, _ = order(u)
+ok("once a fresh price can be had again, orders fill again", r.status_code == 200, r.text[:200])
+
+# ---- thin futures: new positions only ----
+settings(own, fut_max_spread_pct=0.0001)
+time.sleep(1.1)
+before = held()
+r, _ = order(u)
+ok("new futures position refused when the buy/sell gap is wider than allowed", r.status_code == 400 and "gap between the buying price" in r.text and held() == before, r.text[:200])
+time.sleep(1.1)
+r, _ = order(u, side="SELL")
+ok("...but reducing the position is allowed", r.status_code == 200 and held() == before - 1, r.text[:200])
+settings(own, fut_max_spread_pct=0.15, fut_max_trade_age_sec=2)
+own.post("/api/admin/test/stale", params={"token": T})
+time.sleep(4.5)
+before = held()
+r, _ = order(u)
+ok("new futures position refused when nobody has traded the contract lately", r.status_code == 400 and "Nobody has traded this contract" in r.text and held() == before, r.text[:200])
+pos = [p for p in u.get("/api/positions").json() if p["token"] == T]
+time.sleep(1.1)
+own.post("/api/admin/test/stale", params={"token": T})
+time.sleep(0.2)
+r = u.post(f"/api/positions/{pos[0]['id']}/close")
+ok("...but Exit closes the whole position", r.status_code == 200 and held() == 0, r.text[:200])
+settings(own, fut_max_trade_age_sec=120)
+settings(own, fut_max_spread_pct=99, order_gap_sec=-3)
+s = own.get("/api/admin/settings").json()
+ok("guard figures are kept within their limits", s["fut_max_spread_pct"] == 5.0 and s["order_gap_sec"] == 0.0, f"{s['fut_max_spread_pct']} {s['order_gap_sec']}")
+settings(own, fut_max_spread_pct=0.15, order_gap_sec=1)
+aud = own.get("/api/admin/audit").json()
+ok("the owner's activity record says what changed", any("new futures: max buy/sell gap" in (a.get("detail") or "") for a in aud[:20]),
+   json.dumps(aud[:2])[:300])
+
+# ---- market slippage ----
+import re
+
+
+def book(o):
+    m = re.search(r"bid ([\d.]+) / ask ([\d.]+)", o.get("reason") or "")
+    return (float(m.group(1)), float(m.group(2))) if m else (None, None)
+
+
+own.post("/api/admin/test/stale", params={"token": T, "no_quote": False})
+time.sleep(4.5)
+r, _ = order(u); ob = r.json().get("order", {}); bid, ask = book(ob)
+ok("a market buy is filled 0.02% above the selling price in the book", r.status_code == 200 and ask and abs(ob["fill_price"] - round(ask * 1.0002, 2)) < 0.006
+   and ob["fill_price"] > ask and "market slippage 0.02%" in ob["reason"], json.dumps(ob)[:300])
+time.sleep(1.1)
+r, _ = order(u, side="SELL"); os_ = r.json().get("order", {}); bid, ask = book(os_)
+ok("a market sell (and so an exit) is filled 0.02% below the buying price in the book", r.status_code == 200 and bid and abs(os_["fill_price"] - round(bid * 0.9998, 2)) < 0.006
+   and os_["fill_price"] < bid, json.dumps(os_)[:300])
+tr = u.get("/api/trades").json()
+ok("the trade, the result and the ledger all stand on the slipped price", tr[0]["price"] == os_["fill_price"] and tr[1]["price"] == ob["fill_price"]
+   and abs(tr[0]["realised_pnl"] - (os_["fill_price"] - ob["fill_price"]) * tr[0]["qty"]) < 0.02, json.dumps(tr[:2])[:300])
+time.sleep(1.1)
+r = u.post("/api/orders", json={"token": T, "side": "BUY", "lots": 1, "order_type": "LIMIT", "limit_price": round(ask * 1.01 / 0.05) * 0.05})
+lim = r.json().get("order", {}).get("limit_price"); oid = r.json().get("order", {}).get("id")
+time.sleep(2.5)
+ol = next((o for o in u.get("/api/orders").json() if o["id"] == oid), {})
+bid, ask = book(ol)
+ok("a limit order priced to fill at once pays the slippage too (no way round it), never more than its limit",
+   ol.get("status") == "FILLED" and ask and ask < ol["fill_price"] <= lim and abs(ol["fill_price"] - round(ask * 1.0002, 2)) < 0.006, json.dumps(ol)[:300])
+time.sleep(1.1)
+pos = [p for p in u.get("/api/positions").json() if p["token"] == T]
+r = u.post(f"/api/positions/{pos[0]['id']}/close")
+settings(own, market_slippage_pct=0)
+time.sleep(1.1)
+r, _ = order(u); o0 = r.json().get("order", {}); bid, ask = book(o0)
+ok("slippage set to 0 by the owner: the fill is the book price again", r.status_code == 200 and "slippage" not in o0["reason"] and abs(o0["fill_price"] - ask) < max(0.5, ask * 0.0001), json.dumps(o0)[:300])
+settings(own, market_slippage_pct=0.02)
+time.sleep(1.1)
+pos = [p for p in u.get("/api/positions").json() if p["token"] == T]
+u.post(f"/api/positions/{pos[0]['id']}/close")
+
+# ---- minimum holding time ----
+settings(own, min_hold_sec=12)
+time.sleep(1.1)
+r, _ = order(u); t_open = time.time()
+ok("holding time on: a new position opens as usual", r.status_code == 200 and held() == 1, r.text[:200])
+time.sleep(1.1)
+r, _ = order(u, side="SELL")
+ok("selling it straight away is refused, with the time it was opened and the time it can be closed",
+   r.status_code == 400 and "You opened this position at" in r.text and "can be reduced or closed from" in r.text and "second" in r.text and held() == 1, r.text[:300])
+pos = [p for p in u.get("/api/positions").json() if p["token"] == T]
+time.sleep(1.1)
+r = u.post(f"/api/positions/{pos[0]['id']}/close")
+ok("...and so is the Exit button", r.status_code == 400 and "You opened this position at" in r.text and held() == 1, r.text[:300])
+time.sleep(1.1)
+r = u.post("/api/orders", json={"token": T, "side": "SELL", "lots": 1, "order_type": "LIMIT", "limit_price": round(pos[0]["ltp"] * 0.99 / 0.05) * 0.05})
+ok("a target (or stop-loss) can be placed at once", r.status_code == 200 and r.json()["order"]["status"] == "OPEN", r.text[:200])
+time.sleep(3)
+ok("...but even one whose price is already met does not close the position inside the holding time", held() == 1)
+time.sleep(max(0, 12 - (time.time() - t_open)) + 3)
+ok("once the holding time is over, that order closes the position", held() == 0, str(held()))
+time.sleep(1.1)
+r, _ = order(u)
+time.sleep(1.1)
+r, _ = order(u)
+ok("adding to a position is not held back", r.status_code == 200 and held() == 2, r.text[:200])
+r = own.post(f"/api/admin/users/{uid}/squareoff")
+ok("the Master's Square off does not wait out the holding time", r.status_code == 200 and r.json()["closed"] == 1 and held() == 0, r.text[:200])
+settings(own, min_hold_sec=0)
+
+# ---- the daily trading watch, on its own throw-away database ----
+code = r'''
+import json, sys, os
+from datetime import datetime, timedelta
+from app.db import init_db, SessionLocal, User, Trade
+init_db()
+from app import watch
+db = SessionLocal()
+def user(n, **kw):
+    u = User(username=n, password_hash="x", display_name=n.upper(), **kw); db.add(u); db.commit(); return u.id
+scal, calm, probe, mst = user("scalper"), user("calm"), user("zz-probe-a"), user("mst", is_admin=True, is_sub=True)
+sub = user("subuser", master_id=mst)
+now = datetime(2026, 12, 2, 9, 0, 0)
+def rt(uid, k, pnl, hold, tok=111, price=100.0, ex="NFO"):
+    t0 = now - timedelta(minutes=5 * k + 2)
+    db.add(Trade(user_id=uid, token=tok, symbol="TFUT", exchange=ex, side="BUY", qty=10, price=price, realised_pnl=0, created_at=t0))
+    db.add(Trade(user_id=uid, token=tok, symbol="TFUT", exchange=ex, side="SELL", qty=10, price=price, realised_pnl=pnl, created_at=t0 + timedelta(seconds=hold)))
+for k in range(12):
+    rt(scal, k, 500 if k < 11 else -100, 40)
+    rt(probe, k, 500, 40)
+    rt(sub, k, 500, 40, tok=222)
+for k in range(12):
+    rt(calm, k, 500 if k % 2 else -400, 200, tok=333)
+db.commit()
+def bars(tok):
+    out = []
+    t = datetime(2026, 12, 1, 0, 0)
+    while t < now + timedelta(minutes=5):
+        ep = int((t - datetime(1970, 1, 1)).total_seconds())
+        lo, hi = (95.0, 99.0) if tok == 111 else (99.0, 101.0)      # scalper's fills at 100 lie above the real range
+        out.append({"time": ep, "low": lo, "high": hi}); t += timedelta(minutes=1)
+    return out
+from types import SimpleNamespace as NS
+from app import main as M
+e = M.engine; fut = NS(exchange="NFO", tick_size=0.05); usr = NS(username="someone")
+slips = {"buy": e.slip(db, usr, fut, "BUY", 3400.0)[0], "sell": e.slip(db, usr, fut, "SELL", 3400.0)[0],
+         "capped": e.slip(db, usr, fut, "BUY", 3400.0, limit=3400.2)[0], "capped_sell": e.slip(db, usr, fut, "SELL", 3400.0, limit=3399.9)[0],
+         "crypto": e.slip(db, usr, NS(exchange="CRYPTO", tick_size=0.5), "BUY", 3400.0)[0],
+         "probe": e.slip(db, NS(username="zz-probe-a"), fut, "BUY", 3400.0)[0]}
+os.environ["PT_MIN_HOLD_FROM"] = "2099-01-01T08:00"
+early = (watch.hold_notice(e), e.hold_left(db, db.get(User, scal), 111, 10)[0])
+db.add(Trade(user_id=scal, token=111, symbol="TFUT", exchange="NFO", side="BUY", qty=10, price=100.0, created_at=datetime.utcnow())); db.commit()
+before_start = e.hold_left(db, db.get(User, scal), 111, 10)[0]
+os.environ["PT_MIN_HOLD_FROM"] = "2026-01-01T08:00"
+after_start = e.hold_left(db, db.get(User, scal), 111, 10)[0]
+sent = (watch.hold_notice(e), watch.hold_notice(e))
+from app.db import get_setting
+al = {n: json.loads(get_setting(SessionLocal(), f"user_alerts_{i}", "[]") or "[]") for n, i in (("scalper", scal), ("probe", probe), ("mst", mst), ("subuser", sub))}
+notice = {"early": early, "before_start": before_start, "after_start": after_start, "sent": sent, "alerts": al}
+r = watch.review(None, hours=24, now=now, candles=bars)
+print(json.dumps({"flagged": [x["username"] for x in r["flagged"]], "rows": {x["username"]: x for x in r["accounts"]}, "msg": watch.message(r), "slips": slips, "notice": notice}, default=str))
+'''
+d = f"/tmp/lfx-watch-{tag}"
+os.makedirs(d, exist_ok=True)
+p = subprocess.run([sys.executable, "-c", code], cwd=str(ROOT), env={**os.environ, "PT_DATA_DIR": d, "PT_FEED": "mock"},
+                   capture_output=True, text=True, timeout=120)
+try:
+    w = json.loads(p.stdout.strip().splitlines()[-1])
+except Exception:
+    w = None
+ok("trading watch runs", w is not None, (p.stderr or p.stdout)[-500:])
+if w:
+    rows = w["rows"]
+    ok("the quick scalper is flagged (12 closes, 11 won, 40-second holds)", "scalper" in w["flagged"]
+       and rows["scalper"]["closes"] == 12 and rows["scalper"]["won"] == 11 and rows["scalper"]["median_hold_sec"] == 40, json.dumps(rows.get("scalper"))[:300])
+    ok("his fills above the exchange's real range are counted for and against him",
+       rows["scalper"]["off_market_fav"] == 12 and rows["scalper"]["off_market_against"] == 12 and rows["scalper"]["off_market_net"] == 0,
+       json.dumps(rows.get("scalper"))[:300])
+    ok("a slow trader with ordinary results is not flagged", "calm" not in w["flagged"] and rows["calm"]["closes"] >= 11 and rows["calm"]["median_hold_sec"] == 200, json.dumps(rows.get("calm"))[:400])
+    ok("the safety check's own test accounts and masters are left out", "zz-probe-a" not in rows and "mst" not in rows)
+    ok("a master's user is watched too, under his master's name", "subuser" in w["flagged"] and rows["subuser"]["master"] == "MST")
+    sl = w["slips"]
+    ok("slippage sums: buy 3400 -> 3400.68, sell -> 3399.32; a limit caps it; crypto and the check's own accounts are untouched",
+       sl == {"buy": 3400.68, "sell": 3399.32, "capped": 3400.2, "capped_sell": 3399.9, "crypto": 3400.0, "probe": 3400.0}, json.dumps(sl))
+    nt = w["notice"]
+    ok("holding time: before its starting day nothing is held back and no notice goes out", nt["early"] == [0, 0] and nt["before_start"] == 0, json.dumps(nt)[:300])
+    ok("holding time: from its starting day a fresh position is held for the 60 seconds", 55 < nt["after_start"] <= 60, str(nt["after_start"]))
+    ok("holding time: every user gets the notice once (a master's users too; not masters, not the check's own accounts)",
+       nt["sent"] == [3, 0] and len(nt["alerts"]["scalper"]) == 1 and len(nt["alerts"]["subuser"]) == 1 and not nt["alerts"]["probe"] and not nt["alerts"]["mst"]
+       and "60 seconds" in nt["alerts"]["scalper"][0]["text"] and "willing to hold" in nt["alerts"]["scalper"][0]["text"], json.dumps(nt)[:500])
+    ok("the message names the account and says nothing was changed", "SCALPER (scalper)" in w["msg"] and "Nothing was changed" in w["msg"]
+       and "MST's user" in w["msg"], w["msg"][:300])
+own.post("/api/admin/test/stale", params={"token": T, "no_quote": False})
+ok("the test switch for a stale price does not exist on a real feed (refused unless simulated prices)",
+   "isinstance(feed, MockFeed)" in (ROOT / "app" / "main.py").read_text().split("def admin_test_stale", 1)[1][:600])
+w2 = own.get("/api/admin/watch")
+ok("the owner can see the trading watch any time", w2.status_code == 200 and "accounts" in w2.json(), w2.text[:200])
+print(f"\nGUARD {sum(res)} passed, {len(res) - sum(res)} failed")
+sys.exit(0 if all(res) else 1)

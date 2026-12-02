@@ -2968,3 +2968,31 @@ months" and "Options ›"; with no options it says so, with Back / Futures page 
   on Warm Ivory #f5ebdd, new app icons. Brand fonts (The Seasons, Mangold) not used: no web font files/licence.
   Told the owner the PSD sets "lime" in a FONTSPRINGDEMO font: the agency should confirm the licence.
 - 28 Nov: released b04751d (limeFX wording, navy Excel headers, favicon + tab icons on master pages). Gate: run.sh 258/0 x2, masters 92/0 x2, weekly 6892/0, screens 28/0, site 325/0.
+
+## 2 Dec 2026 — order guard and trading watch (owner's decision, items 1–5)
+Why: AKKJI (akkji) scalped thin stock futures — 87% wins, typical hold 44 s. 31 of his 125 fills were at
+prices the exchange did not trade in that minute (23 matched the minute before: our quote was behind), net
+about ₹10,500 in his favour. A market order could fill on a price up to 5 minutes old.
+- Every user order and Exit waits 1.5 s before its fill (order_delay_sec).
+- No fill on a price older than 3 s on NSE/BSE/MCX/Currency: a fresh quote is fetched from the broker
+  (about one a second), else "try again" (fresh_price_sec).
+- One order per user per second (order_gap_sec). Daily-check test accounts are exempt from the wait and gap.
+- New futures positions (not exits, stops or auto square-off) refused when the buy/sell gap > 0.15% or no
+  trade for 120 s (fut_max_spread_pct, fut_max_trade_age_sec). All five on the owner's Settings page.
+- Trading watch: 15:45 IST on weekdays, Telegram to the owner on accounts with ≥10 closes, ≥80% won and
+  median hold ≤60 s, or ≥5 fills (or ₹5,000) outside the exchange's minute range. Report only.
+  GET /api/admin/watch shows it on demand.
+- Test hook /api/admin/test/stale works only with simulated prices (404 on the live feed).
+- tools/selftest/guard_check.py (27 checks) added to run.sh.
+- Added the same day at the owner's request:
+  - Market slippage (market_slippage_pct, 0.02%): a user's market fill, a limit order that fills at once (never
+    beyond its limit) and a triggered stop are filled that much worse than the book, NSE/BSE/MCX/Currency only.
+    Not on the automatic square-off or expiry. On AKKJI's 150 trades it would have been about ₹28,200
+    (net ₹60,971 -> ₹32,748).
+  - Minimum holding time (min_hold_sec, 60 s, every market): a user cannot reduce or close a position sooner
+    after the last trade that opened or added to it; the refusal names both times. A target/stop may be placed
+    but fills only afterwards. A Master's Square off, auto square-off and expiry never wait.
+    Starts Mon 7 Dec 2026 08:00 IST (engine.HOLD_FROM); every user gets a pop-up about it at that moment.
+  - guard_check.py is now 44 checks. run.sh starts its copy with the holding time off (older checks buy and sell
+    within seconds); guard_check switches it on for its own tests. weekly_sim runs with slippage, hold and the
+    thin-futures rule off (fake clock, exact-price money checks).

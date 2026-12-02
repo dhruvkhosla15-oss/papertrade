@@ -39,6 +39,7 @@ logging.getLogger("httpx").setLevel(logging.WARNING)   # its INFO lines print fu
 # the price-feed providers). Nothing on the site uses them (found 20 Nov 2026).
 app = FastAPI(title="LimeFX", docs_url=None, redoc_url=None, openapi_url=None)
 from . import probe as _probe
+from . import watch as _watch
 from . import weekly as _weekly
 from . import access as _access
 from . import watchdog as _wd
@@ -500,6 +501,7 @@ async def startup():
     asyncio.create_task(engine.liquidation_loop())
     asyncio.create_task(backup_loop())
     asyncio.create_task(_probe.loop(app, engine, feed))
+    asyncio.create_task(_watch.loop(feed, engine))       # daily trading watch (owner's decision, 2 Dec 2026)
     asyncio.create_task(daystart_loop())
     asyncio.create_task(feed_watch_loop())
     asyncio.create_task(weekly_loop())
@@ -1226,6 +1228,48 @@ def _temp_stream(uid: int, token: int) -> bool:
     return True
 
 
+# ---- order guard (owner's decision, 2 Dec 2026) -------------------------------------------------------------
+# A trader scalped thin stock futures for 87% wins in holds of about 44 seconds; a quarter of his fills were at
+# prices the exchange had already moved past (our quote was behind the market). Every order a user sends now:
+#   1. waits order_delay_sec (1.5 s) before it is filled, so nobody can act on a move seen elsewhere first;
+#   2. is filled only on a price at most fresh_price_sec (3 s) old; an older one is fetched fresh from the
+#      broker first (NSE / BSE / MCX / Currency), and if that fails the order is refused with "try again";
+#   3. may follow the same account's last order by no less than order_gap_sec (1 s).
+# The figures are on the owner's Settings page (engine.GUARD has the defaults).
+# The daily safety check's own test accounts are left out of 1 and 3 (it times its orders to the second).
+_last_order_at: dict = {}
+
+
+async def _order_guard(db, user: User, token: int):
+    g = engine.guard_settings(db)
+    gap_s, delay_s, fresh_s = g["order_gap_sec"], g["order_delay_sec"], g["fresh_price_sec"]
+    db.rollback()
+    test_acct = _probe.is_probe(user.username)
+    now = time.time()
+    if not test_acct and gap_s > 0:
+        last = _last_order_at.get(user.id, 0.0)
+        if now - last < gap_s:
+            raise HTTPException(429, "One order at a time — please wait a moment and press again")
+        _last_order_at[user.id] = now
+        if len(_last_order_at) > 5000:
+            for k in [k for k, v in _last_order_at.items() if now - v > 60]:
+                _last_order_at.pop(k, None)
+    if not test_acct and delay_s > 0:
+        await asyncio.sleep(delay_s)
+    ins = feed.instruments.get(token)
+    if fresh_s <= 0 or ins is None or ins.exchange not in engine.THIN_EXCHANGES or not engine.market_open(ins.exchange):
+        return
+    age = feed.tick_age(token)
+    if age is None or age <= fresh_s:
+        return          # no price at all yet: the order waits for its first one below
+    got = await asyncio.get_event_loop().run_in_executor(None, feed.refresh_quote, token)
+    if got:
+        for d in got:
+            feed._publish(d)
+        return
+    raise HTTPException(400, "The price of this contract is a few seconds old and is being updated — please try again in a moment")
+
+
 async def _ensure_price(token: int, timeout=3.0, uid: int = 0):
     if feed.ltp(token) is None and token in feed.instruments:
         if not _temp_stream(uid, token):
@@ -1250,6 +1294,7 @@ async def place_order(body: OrderIn, user: User = Depends(current_user), db: Ses
     if ins and not _feed_up(ins.exchange):
         raise HTTPException(400, "Price feed for this market is down. Orders will be rejected until the feed is back up.")
     uid_ = user.id
+    await _order_guard(db, user, body.token)
     db.rollback()      # hand the database connection back while this order waits for a price and for its turn
     await _ensure_price(body.token, uid=uid_)
     # A contract nobody is streaming has a frozen price. Stream it for this order and wait for a new
@@ -1347,6 +1392,8 @@ async def close_position(pos_id: int, user: User = Depends(current_user), db: Se
         # the contract list of this market is not loaded (restart while its price source could not be reached):
         # say so, instead of "Unknown or non-tradable instrument" on a position the user can see
         raise HTTPException(400, "Prices for this contract are offline right now — you can exit as soon as they are back")
+    tok_ = p.token
+    await _order_guard(db, user, tok_)
     db.rollback()      # no database connection is held while waiting for its turn
     async with engine._lock:
         db.expire_all()   # objects loaded before we got the lock may be stale (concurrent orders)
@@ -2525,6 +2572,25 @@ def admin_probe(admin: User = Depends(current_admin), db: Session = Depends(get_
     return {"last": last, "history": hist, "runs_at": _probe.RUN_AT, "telegram": _tg_ready()}
 
 
+@app.get("/api/admin/watch")
+async def admin_watch(hours: float = 24.0, admin: User = Depends(current_admin)):
+    """The trading watch (app/watch.py) on demand: every real account's last `hours` of trades, flags first."""
+    hours = max(1.0, min(hours, 24.0 * 14))
+    return await asyncio.get_event_loop().run_in_executor(None, lambda: _watch.review(feed, hours=hours))
+
+
+@app.post("/api/admin/test/stale")
+def admin_test_stale(token: int, no_quote: bool = False, admin: User = Depends(current_admin)):
+    """Simulated prices only (the private test copy): stop one contract's stream, as a thin contract's quote
+    falls behind on the live feed, to test the order guard. Refused on the live site."""
+    if not isinstance(feed, MockFeed):
+        raise HTTPException(404, "Not Found")
+    feed.stale.add(token)
+    (feed.no_quote.add if no_quote else feed.no_quote.discard)(token)
+    _note("Test only (simulated prices): stopped the price of one contract" + (", no fresh price to be had" if no_quote else ""))
+    return {"ok": True}
+
+
 @app.post("/api/admin/probe/run")
 async def admin_probe_run(admin: User = Depends(current_admin)):
     res = await _probe.run_and_report(app, engine, feed)
@@ -2818,7 +2884,7 @@ async def _squareoff(db, u: User):
                 fz = FREEZE_QTY.get(ins_.name) if ins_ and ins_.exchange in ("NFO", "BFO") else None
                 while left > 0:           # in slices one order may carry, like Exit (a position above the freeze quantity or of more than 500 lots was refused whole)
                     n = min(left, engine.max_lots(ins_), max(1, fz // p.lot_size) if fz else left) if ins_ else left
-                    o = engine.place_order(db, u, p.token, side_, n)
+                    o = engine.place_order(db, u, p.token, side_, n, forced=True)   # a Master's Square off does not wait out the holding time
                     if o.status != "FILLED" or (o.qty // p.lot_size) < n:
                         break
                     left -= n
@@ -3233,7 +3299,7 @@ def admin_settings(admin: User = Depends(current_admin), db: Session = Depends(g
             "commission_pct_mcx": (lambda v: float(v) if v not in (None, "") else config.DEFAULT_COMMISSION_PCT_MCX)(get_setting(db, "commission_pct_MCX")),
             "liq_charge_flat": engine.liq_charge_terms(db)[0], "liq_charge_pct_crypto": engine.liq_charge_terms(db)[1],
             "commission_pct_crypto": (lambda v: float(v) if v not in (None, "") else engine.commission_pct(db))(get_setting(db, "commission_pct_CRYPTO")),
-            "liquidity_check": on, "max_spread_pct": spread, "stale_minutes": stale,
+            "liquidity_check": on, "max_spread_pct": spread, "stale_minutes": stale, **engine.guard_settings(db),
             "feed": _feed_status(), "enforce_market_hours": config.ENFORCE_MARKET_HOURS,
             "underlyings": [u for u in config.ALLOWED_UNDERLYINGS if u != "STOCKS"], "stock_fno": config.ALLOW_STOCK_FNO}
 
@@ -3241,7 +3307,11 @@ def admin_settings(admin: User = Depends(current_admin), db: Session = Depends(g
 _SETTING_NAMES = {"commission_pct": "futures commission %", "commission_pct_mcx": "MCX futures commission %", "commission_pct_forex": "forex commission %", "commission_pct_options": "options commission %",
                   "commission_flat": "flat fee per order", "liq_charge_flat": "auto square-off charge", "liq_charge_pct_crypto": "auto square-off charge on crypto %",
                   "commission_pct_crypto": "crypto commission %", "mcx_option_factor": "MCX option margin factor", "liquidity_check": "reject illiquid trades",
-                  "max_spread_pct": "max bid-ask spread %", "stale_minutes": "stale price minutes"}
+                  "max_spread_pct": "max bid-ask spread %", "stale_minutes": "stale price minutes",
+                  "order_delay_sec": "order fill delay (seconds)", "fresh_price_sec": "newest price needed (seconds)",
+                  "order_gap_sec": "time between one user's orders (seconds)", "fut_max_spread_pct": "new futures: max buy/sell gap %",
+                  "fut_max_trade_age_sec": "new futures: last trade within (seconds)", "market_slippage_pct": "market order slippage %",
+                  "min_hold_sec": "minimum holding time (seconds)"}
 
 
 def _settings_flat(admin, db) -> dict:
@@ -3268,6 +3338,13 @@ class SettingsIn(BaseModel):
     liquidity_check: Optional[bool] = None
     max_spread_pct: Optional[float] = None
     stale_minutes: Optional[int] = None
+    order_delay_sec: Optional[float] = None
+    fresh_price_sec: Optional[float] = None
+    order_gap_sec: Optional[float] = None
+    fut_max_spread_pct: Optional[float] = None
+    fut_max_trade_age_sec: Optional[float] = None
+    market_slippage_pct: Optional[float] = None
+    min_hold_sec: Optional[float] = None
 
 
 @app.post("/api/admin/settings")
@@ -3299,6 +3376,11 @@ def admin_set_settings(body: SettingsIn, admin: User = Depends(current_admin), d
         set_setting(db, "max_spread_pct", str(float(body.max_spread_pct)))
     if body.stale_minutes is not None:
         set_setting(db, "stale_minutes", str(int(body.stale_minutes)))
+    import math as _m
+    for k_, (_env, _d, lo_, hi_) in engine.GUARD.items():
+        v_ = getattr(body, k_)
+        if v_ is not None and _m.isfinite(v_):
+            set_setting(db, k_, str(max(lo_, min(hi_, float(v_)))))
     _note("Settings: " + (_diff(_b, _settings_flat(admin, db), _SETTING_NAMES) or "saved, nothing changed"))
     return {"ok": True}
 

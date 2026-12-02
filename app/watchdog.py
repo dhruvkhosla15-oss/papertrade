@@ -32,6 +32,7 @@ JOBS = {
     "backup":      ("Daily backup", 3 * 3600),
     "dailycheck":  ("Daily safety check clock", 900),
     "marginwatch": ("Shadow Book peak-margin record", 900),
+    "tradingwatch": ("Daily trading watch (quick wins, late-price fills)", 900),
 }
 _beats: dict = {}
 ERRORS_MAX = 20000

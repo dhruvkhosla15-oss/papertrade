@@ -328,7 +328,9 @@ def gifts_during_fills(trader, give, uid):
             k += 1
             fills[0] += trader.post("/api/orders", json={"token": tok, "side": "BUY" if k % 2 else "SELL", "lots": 1}).status_code == 200
     t = threading.Thread(target=trade); t.start(); time.sleep(0.5)
-    codes = {give().status_code for _ in range(120)}
+    codes = set()
+    for _ in range(120):          # spread over about 9 seconds: each order now waits 1.5 s before its fill (2 Dec 2026)
+        codes.add(give().status_code); time.sleep(0.075)
     stop[0] = True; t.join(); time.sleep(0.5)
     d = own.get(f"/api/admin/users/{uid}/detail").json()
     led = d["ledger"]                     # newest first

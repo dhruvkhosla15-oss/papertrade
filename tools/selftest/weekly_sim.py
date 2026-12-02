@@ -20,7 +20,11 @@ from datetime import datetime, date, timedelta
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 TMP = tempfile.mkdtemp(prefix="lfx-weeksim-")
 os.environ.update(PT_ACCESS_ALL="1", PT_DATA_DIR=TMP, PT_FEED="mock", PT_ENFORCE_MARKET_HOURS="false", PT_STRICT_LIQ_GRACE_MIN="0",
-                  PT_TELEGRAM_TOKEN="", PT_TELEGRAM_CHAT="")
+                  PT_TELEGRAM_TOKEN="", PT_TELEGRAM_CHAT="",
+                  # The thin-futures rule for new positions (2 Dec 2026) is off here: this simulation runs on a fake clock
+                  # and builds thin books on purpose to test the week, the expiry and the square-off. guard_check.py tests it.
+                  # Market slippage is off here too: the money checks below are written to the exact book price.
+                  PT_FUT_MAX_TRADE_AGE_SEC="0", PT_FUT_MAX_SPREAD_PCT="0", PT_MARKET_SLIPPAGE_PCT="0", PT_MIN_HOLD_SEC="0")
 sys.path.insert(0, ROOT)
 
 from app import db as D                                   # noqa: E402

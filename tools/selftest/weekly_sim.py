@@ -2345,10 +2345,11 @@ feed.set(XN, 26150.0); W.remember_marks(engine, db)
 M.take_day_snaps(db, iso(_nd)); db.expire_all()                       # the record of its first day, written after its first trade
 _nb = [M.build_report(db, [users["newcomer"]], iso(a), iso(b))["users"][0] for a, b in
        ((_nd - timedelta(days=1), _nd - timedelta(days=1)), (_nd - timedelta(days=11), _nd - timedelta(days=5)))]
-ok("new account: yesterday and last week, when it did not exist, show no result (not its first day-start record)",
-   all(r["period_pnl"] == 0 and r["total_pnl"] == 0 and r["open_pnl"] == 0 for r in _nb), str([(r["period_pnl"], r["total_pnl"]) for r in _nb]))
 _nt = M.build_report(db, [users["newcomer"]], iso(_nd), iso(_nd))["users"][0]
-ok("new account: its first day is measured from zero", _nt["period_pnl"] is not None and near(_nt["period_pnl"], _nt["overall_pnl"], 0.011) and _nt["overall_pnl"] < -20000, f"{_nt['period_pnl']} vs {_nt['overall_pnl']}")
+ok("new account: yesterday and last week, when it did not exist, show no result (not its first day-start record); its first day is measured from zero",
+   all(r["period_pnl"] == 0 and r["total_pnl"] == 0 and r["open_pnl"] == 0 for r in _nb)
+   and _nt["period_pnl"] is not None and near(_nt["period_pnl"], _nt["overall_pnl"], 0.011) and _nt["overall_pnl"] < -20000,
+   str([(r["period_pnl"], r["total_pnl"]) for r in _nb]) + f" first day {_nt['period_pnl']} vs {_nt['overall_pnl']}")
 
 if __name__ == "__main__":
     print(f"\nWEEKLY SIMULATION: {checks['pass']} passed, {checks['fail']} failed")

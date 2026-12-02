@@ -269,6 +269,15 @@ def _note(text: str):
         box.append(str(text)[:400])
 
 
+def _name_free(uname: str):
+    """A login name may not begin with the daily safety check's prefix (3 Dec 2026). An account so named is taken
+    for one of the check's own two: it is on no list (not the owner's, not its master's), in no weekly record or
+    Shadow Book, and is left out of the order guard (wait, one order a second, slippage, holding time) and the
+    trading-access switches. A master could create one through the ordinary New user box and give it coins."""
+    if uname.startswith(_PROBE):
+        raise HTTPException(400, "This username is not available — choose another one")
+
+
 def _book_users(db, master: Optional[int] = None):
     """The real users of one book: the owner's own (no master), or those of one master under him. The owner's
     lists show his own users; a master's users are shown under that master's name (owner's decision, 25 Nov 2026)."""
@@ -682,6 +691,7 @@ def admins_add(body: AdminIn, admin: User = Depends(current_admin), db: Session 
         raise HTTPException(400, "Username and a password of at least 6 characters are required")
     if db.query(User).filter_by(username=uname).first():
         raise HTTPException(400, "Username already exists")
+    _name_free(uname)
     u = User(username=uname, display_name=body.display_name.strip() or uname, password_hash=hash_password(body.password),
              is_admin=True, is_active=True, balance=0.0)
     db.add(u); db.commit()
@@ -2755,6 +2765,7 @@ def admin_create_user(body: UserIn, admin: User = Depends(current_admin), db: Se
     uname = body.username.strip().lower()
     if not uname or db.query(User).filter_by(username=uname).first():
         raise HTTPException(400, "Username empty or already exists")
+    _name_free(uname)
     u = User(username=uname, display_name=body.display_name or uname, password_hash=hash_password(body.password),
              must_change_password=True)
     db.add(u); db.flush()
@@ -3098,6 +3109,7 @@ def masters_add(body: MasterIn, admin: User = Depends(current_admin), db: Sessio
         raise HTTPException(400, "A username and a password of at least 6 characters are needed")
     if db.query(User).filter_by(username=uname).first():
         raise HTTPException(400, "Username already exists")
+    _name_free(uname)
     pct, stock = _pct(body.share_pct), _coins_amount(body.stock)
     if stock < 0:
         raise HTTPException(400, "The starting coins cannot be below zero")
@@ -3203,6 +3215,7 @@ async def master_create_user(body: UserIn, me: User = Depends(current_master), d
     uname = body.username.strip().lower()
     if not uname or len(uname) > 64 or db.query(User).filter_by(username=uname).first():
         raise HTTPException(400, "Username empty or already exists")
+    _name_free(uname)
     if len(body.password) < 6:
         raise HTTPException(400, "Password must be at least 6 characters")
     db.rollback()

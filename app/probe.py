@@ -1888,6 +1888,15 @@ class Probe:
                     bad_funds.append(f"{u.username} ({type(e).__name__})")
             self.ok(f"balance equals the last ledger line on all {len(users)} accounts", not bad_led, "; ".join(bad_led[:6]))
             self.ok("every account's funds can be computed", not bad_funds, "; ".join(bad_funds[:6]))
+            # 3 Dec 2026: an account whose name begins with this check's prefix is taken for one of its own two test
+            # accounts: on no list, in no weekly record, outside the order guard and the access switches. A master
+            # could create one through the ordinary New user box (refused since then). Only the two may exist, and
+            # nobody may stand above them.
+            own = {PREFIX + "a", PREFIX + "b"}
+            odd = [u.username for u in db.query(User).all() if is_probe(u.username)
+                   and (u.username not in own or u.master_id or u.is_admin or getattr(u, "is_sub", False))]
+            self.ok("no account but this check's own two carries the check's name (such an account would be on no list and outside the trading rules)",
+                    not odd, f"{len(odd)} account(s): " + ", ".join(odd[:6]))
             # Weekly settlement: the finished weeks, the ledger and the carried positions must tell one story.
             from . import weekly as _wk
             from .db import WeekSettlement

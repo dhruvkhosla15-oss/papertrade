@@ -267,7 +267,25 @@ from app.db import get_setting
 al = {n: json.loads(get_setting(SessionLocal(), f"user_alerts_{i}", "[]") or "[]") for n, i in (("scalper", scal), ("probe", probe), ("mst", mst), ("subuser", sub))}
 notice = {"early": early, "before_start": before_start, "after_start": after_start, "sent": sent, "alerts": al}
 r = watch.review(None, hours=24, now=now, candles=bars)
-print(json.dumps({"flagged": [x["username"] for x in r["flagged"]], "rows": {x["username"]: x for x in r["accounts"]}, "msg": watch.message(r), "slips": slips, "notice": notice}, default=str))
+# with the real feed class and a stand-in broker: what the watch asks for, and what it leaves in memory
+import types
+from app.feed.kite import KiteFeed
+from app.feed.base import Instrument
+kf = object.__new__(KiteFeed); kf.token_valid_today = lambda: True; asked = []
+kf.instruments = {t: Instrument(t, "TFUT", "T", "NFO", "NFO-FUT", "FUT", "2026-12-29", 0, 10, 0.05) for t in (111, 222, 333)}
+def _hist(token, frm, to, interval, **kw):
+    asked.append((to - frm).total_seconds() / 86400.0)
+    out, t = [], frm.replace(second=0, microsecond=0)
+    while t <= to:
+        out.append({"date": t, "open": 97.0, "high": 99.0 if token == 111 else 101.0, "low": 95.0 if token == 111 else 99.0, "close": 97.0, "volume": 5}); t += timedelta(minutes=1)
+    return out
+kf.kite = types.SimpleNamespace(historical_data=_hist)
+r2 = watch.review(kf, hours=24, now=now)
+lean = {"asked": len(asked), "days": max(asked) if asked else None, "kept": sum(len(v["data"]) for v in getattr(kf, "_candle_cache", {}).values()),
+        "same": {x["username"]: [x["fills_checked"], x["off_market_fav"], x["off_market_against"]] for x in r2["accounts"]}
+                == {x["username"]: [x["fills_checked"], x["off_market_fav"], x["off_market_against"]] for x in r["accounts"]}}
+note_big = e.slip(db, usr, fut, "SELL", 24283.75)
+print(json.dumps({"flagged": [x["username"] for x in r["flagged"]], "rows": {x["username"]: x for x in r["accounts"]}, "msg": watch.message(r), "slips": slips, "notice": notice, "lean": lean, "note_big": note_big}, default=str))
 '''
 d = f"/tmp/lfx-watch-{tag}"
 os.makedirs(d, exist_ok=True)
@@ -293,8 +311,12 @@ if w:
        sl["ex_limit_better"] == 100.08 and sl["ex_limit_at"] == 100.0 and sl["ex_market"] == 99.98, json.dumps(sl))
     for k_ in ("ex_limit_better", "ex_limit_at", "ex_market"):
         sl.pop(k_, None)
-    ok("slippage sums: buy 3400 -> 3400.68, sell -> 3399.32; a limit caps it; crypto and the check's own accounts are untouched",
-       sl == {"buy": 3400.68, "sell": 3399.32, "capped": 3400.2, "capped_sell": 3399.9, "crypto": 3400.0, "probe": 3400.0}, json.dumps(sl))
+    ok("slippage sums: buy 3400 -> 3400.68, sell -> 3399.32; a limit caps it; crypto and the check's own accounts are untouched; the owner's note carries the figures in full (24283.75 → 24278.89)",
+       sl == {"buy": 3400.68, "sell": 3399.32, "capped": 3400.2, "capped_sell": 3399.9, "crypto": 3400.0, "probe": 3400.0}
+       and w["note_big"][0] == 24278.89 and w["note_big"][1].endswith("24283.75 → 24278.89"), json.dumps(sl) + " " + json.dumps(w["note_big"], ensure_ascii=False))
+    ln = w["lean"]
+    ok("trading watch on the real feed: the broker is asked only for the day it looks at (one request a contract, not 55 days of minutes), nothing stays in the chart memory, same findings",
+       ln["asked"] == 3 and ln["days"] is not None and ln["days"] < 1.1 and ln["kept"] == 0 and ln["same"], json.dumps(ln))
     nt = w["notice"]
     ok("holding time: before its starting day nothing is held back and no notice goes out", nt["early"] == [0, 0] and nt["before_start"] == 0, json.dumps(nt)[:300])
     ok("holding time: from its starting day a fresh position is held for the 60 seconds", 55 < nt["after_start"] <= 60, str(nt["after_start"]))

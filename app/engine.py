@@ -399,6 +399,19 @@ class Engine:
         return (f"You opened this position at {ist(opened)}. It can be reduced or closed from {ist(opened + timedelta(seconds=need))} "
                 f"— {secs} second{'s' if secs != 1 else ''} to go. Every position is held for at least {int(need)} seconds")
 
+    def limit_fill_price(self, user, ins, o, px: float):
+        """A limit order that the market has reached is filled at its limit price, also when the book would give a
+        better one (owner's decision, 2 Dec 2026). Returns (price, text for the order's note)."""
+        if ins.exchange not in self.THIN_EXCHANGES or not o.limit_price or px is None:
+            return px, ""
+        from .probe import is_probe
+        if is_probe(getattr(user, "username", "") or ""):
+            return px, ""
+        better = px < o.limit_price if o.side == "BUY" else px > o.limit_price
+        if not better:
+            return px, ""
+        return o.limit_price, f"; limit price fill: book {px:g} → {o.limit_price:g}"
+
     def slip(self, db: Session, user, ins, side: str, px: float, limit: float = None):
         """Slippage on a user's market fill (owner's decision, 2 Dec 2026). Our book is a snapshot: a real market
         order of this size would move the price and lose a little to the queue, ours did not, and a quick scalper
@@ -1191,8 +1204,11 @@ class Engine:
                                 try:
                                     fill_at, note, _f = self.book_fill(db, ins, o.side, o.qty, limit_price=o.limit_price)
                                     note = note.split("; partial:")[0]
-                                    # (no market slippage on a limit order — owner's decision, 2 Dec 2026: it fills at the book
-                                    #  price, never worse than its limit. Slippage is for market orders and triggered stops.)
+                                    # Owner's decision, 2 Dec 2026: a limit order carries no market slippage, and it is filled at
+                                    # its own limit price — not at a better price the book happens to show (NSE / BSE / MCX /
+                                    # Currency; the daily check's own accounts keep the book price it measures against).
+                                    fill_at, _lf = self.limit_fill_price(db.get(User, o.user_id), ins, o, fill_at)
+                                    note += _lf
                                 except EngineError:
                                     continue       # depth at our price already taken — keep waiting
                                 if _f < o.qty:
@@ -1963,9 +1979,10 @@ class Engine:
         slippage shows its fill price only — not the book prices it was matched against, nor the slippage line.
         The full note stays on the order for the owner's panel. Nothing is replaced by other figures."""
         r = reason or ""
-        if "market slippage" not in r:
+        mark = next((m for m in ("market slippage", "limit price fill") if m in r), None)
+        if not mark:
             return reason
-        r = r.split("market slippage")[0].rstrip("; ").strip()
+        r = r.split(mark)[0].rstrip("; ").strip()
         if r.startswith("matched vs book"):
             r = r.split("; ", 1)[1] if "; " in r else ""
         return r or None

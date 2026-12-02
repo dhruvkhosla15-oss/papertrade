@@ -160,8 +160,18 @@ lim = r.json().get("order", {}).get("limit_price"); oid = r.json().get("order", 
 time.sleep(2.5)
 ol = next((o for o in u.get("/api/orders").json() if o["id"] == oid), {})
 bid, ask = book(ol)
-ok("a limit order carries no slippage, even one priced to fill at once: it fills at the book price, within its limit",
-   ol.get("status") == "FILLED" and ask and abs(ol["fill_price"] - ask) < 0.006 and ol["fill_price"] <= lim and "slippage" not in owner_note(oid), json.dumps(ol)[:300] + " | " + owner_note(oid))
+mine = next(o for o in u.get("/api/orders").json() if o["id"] == oid)
+ok("a limit order is filled at its own limit price, not at the better price in the book, and carries no slippage",
+   ol.get("status") == "FILLED" and ask and ask < lim and abs(ol["fill_price"] - lim) < 0.006 and "slippage" not in owner_note(oid)
+   and "limit price fill" in owner_note(oid), json.dumps(ol)[:300] + " | " + owner_note(oid))
+ok("...and the user sees only that fill price on the order", not mine.get("reason") and mine["fill_price"] == ol["fill_price"], json.dumps(mine)[:300])
+time.sleep(1.1)
+far = round(ask * 0.97 / 0.05) * 0.05
+r = u.post("/api/orders", json={"token": T, "side": "BUY", "lots": 1, "order_type": "LIMIT", "limit_price": far}); wid = r.json().get("order", {}).get("id")
+time.sleep(3)
+ow = next((o for o in u.get("/api/orders").json() if o["id"] == wid), {})
+ok("a limit order the market has not reached is not matched: it waits", ow.get("status") == "OPEN", json.dumps(ow)[:200])
+u.delete(f"/api/orders/{wid}")
 time.sleep(1.1)
 pos = [p for p in u.get("/api/positions").json() if p["token"] == T]
 r = u.post(f"/api/positions/{pos[0]['id']}/close")

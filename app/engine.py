@@ -1514,7 +1514,7 @@ class Engine:
             g["seen"] = ist_now().isoformat()
             set_setting(db, f"week_grace_{user.id}", json.dumps(g))
 
-    def _user_alert(self, db: Session, user: User, title: str, text: str):
+    def _user_alert(self, db: Session, user: User, title: str, text: str, kind: str = None):
         """Keep a message for the user that is shown as a pop-up the next time they open the app (and
         straight away if they are online) and stays until they press OK."""
         if (user.username or "").startswith("zz-probe-"):
@@ -1526,7 +1526,7 @@ class Engine:
         except Exception:
             cur = []
         when = (datetime.utcnow() + timedelta(hours=IST_OFFSET_HOURS)).strftime("%d %b, %I:%M %p")
-        cur.append({"id": str(int(time.time() * 1000)), "title": title, "text": f"{when}\n{text}"})
+        cur.append({"id": str(int(time.time() * 1000)), "title": title, "text": f"{when}\n{text}", **({"kind": kind} if kind else {})})   # kind "info": an announcement, not a warning (green heading)
         set_setting(db, key, json.dumps(cur[-10:]))
 
     def _shadow_fill(self, db: Session, tr: Trade, ins):

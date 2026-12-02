@@ -741,7 +741,7 @@ async function refreshFunds(){try{const m=await api('/me');state.me=m;state.mark
 /* messages the system left for this user (e.g. "Position liquidated"): a pop-up that stays until OK is pressed */
 function showAlerts(list,also){if(!list||!list.length||document.querySelector('.mpop'))return;   /* also: messages this pop-up stands for (the shortfall notice inside the shortfall warning): cleared together with it */
   const esc=t=>String(t).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));const d=document.createElement('div');d.className='mpop';
-  d.innerHTML=`<div class="box" style="max-height:80vh;overflow:auto">`+list.map(a=>`<b style="font-size:16px;color:#f87171">${esc(a.title)}</b><p class="small" style="margin:8px 0 14px;line-height:1.55;white-space:pre-line">${esc(a.text)}</p>`).join('')+`<button style="width:100%">OK</button></div>`;
+  d.innerHTML=`<div class="box" style="max-height:80vh;overflow:auto">`+list.map(a=>`<b style="font-size:16px;color:${a.kind==='info'?'var(--acc)':'#f87171'}">${esc(a.title)}</b><p class="small" style="margin:8px 0 14px;line-height:1.55;white-space:pre-line">${esc(a.text)}</p>`).join('')+`<button style="width:100%">OK</button></div>`;
   d.querySelector('button').onclick=async()=>{d.remove();try{await fetch('/api/alerts/ack',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:list.concat(also||[]).map(a=>a&&a.id).filter(x=>x!=null).map(String)})});}catch(e){}};document.body.appendChild(d);}
 async function refreshAll(){
   try{[state.positions,state.orders]=await Promise.all([api('/positions'),api('/orders')]);}catch(e){return;}

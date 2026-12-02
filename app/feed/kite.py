@@ -505,7 +505,11 @@ class KiteFeed(PriceFeed):
         if not ins or not self.kite or not self.token_valid_today():
             return []
         ist = timedelta(hours=5, minutes=30)          # the broker reads a time without a zone as India time
-        rows = self.kite.historical_data(token, start + ist - timedelta(minutes=1), end + ist + timedelta(minutes=1), "minute") or []
+        try:
+            rows = self.kite.historical_data(token, start + ist - timedelta(minutes=1), end + ist + timedelta(minutes=1), "minute") or []
+        except Exception as e:           # as candles() does: a line in the log, no error alarm for a history that does not answer
+            log.warning("historical failed %s: %s", ins.symbol, e)
+            return []
         out = []
         for r in rows:
             d = r.get("date")

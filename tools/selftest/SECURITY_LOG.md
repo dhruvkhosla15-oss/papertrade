@@ -1026,7 +1026,13 @@ result reviewed. Not a Sunday night: no restore drill, no 300-user test (both du
 - Not tested: the restore drill and 300 users (Sunday); the hosting's Python 3.12; the real off-server send; the
   real broker's history and fresh quote; whether a hidden account exists on the live site (the 10:05 am check
   tells); the master's page in the light theme by eye; partial fills inside the holding time; rows 20 and 54.
-- Final gates: @@GATES@@
+- Final gates: on the merged work: safety check 338 / 0, browser check 331 / 0, Masters check 92 / 0, timing
+  9 / 0, guard 50 / 0, no server error, weekly simulation 6912 / 0. Then, after the reviewer's one-line remark was
+  taken in, twice in a row on exactly the code pushed: safety check 304 / 0, browser 331 / 0, Masters 92 / 0,
+  timing 9 / 0, guard 50 / 0, no server error, both times, and weekly simulation 6912 / 0. (304, not 338: those two
+  runs fell into the Global contracts' real daily break, so the 36 Global attack lines were replaced by "market is
+  closed: order refused"; Global was attacked in the first run and by the officers.) The log and the report were
+  read for provider names and secrets by the coordinator; the reviewer read the report and scanned the log.
 
 ### 2026-12-02 (officers' nightly audit, night of 1 → 2 Dec; the first since 26 Nov) — no loophole; five display faults fixed and live; two stop-loss faults wait on `security-fix/2026-12-02`
 Self-test at the start (main 45abba3): safety check 329 / 0, browser check 325 / 0, Masters check 92 / 0, weekly

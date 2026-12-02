@@ -16,7 +16,7 @@ Risk: rules held. After a 10% gap a full account ends about 1.7 times its coins 
 
 User experience: found. New user never stuck. Fixed: long refusals vanished after 4 seconds. Exit shows no countdown during the hold.
 
-Compliance (housekeeping, not a legal opinion): access, records, user data in order. Accounts created after 3 Dec get no notice of the 60-second rule. Legal matters: your lawyer and accountant.
+Compliance (housekeeping, not a legal opinion): access, records, user data fine. Accounts created after 3 Dec get no notice of the 60-second rule. Legal matters: your lawyer and accountant.
 
 Release: approved by an independent reviewer, no objection. Full tests passed twice.
 
@@ -29,6 +29,6 @@ Waiting for you: open Claude, say "put security-fix/2026-12-03 live" (or name th
 4. Since yesterday an intraday currency position is sold at 12:15 pm on its contract's last day, not settled at 12:30.
 5. The 3:00-3:30 average can be taken before all 30 minutes are in.
 security-fix/2026-12-02 still waits.
-Before Monday: have the settlement-average page checked on the real site.
+Before Monday: check the settlement-average page on the real site.
 
 Not tested: restore drill, 300 users (Sunday).

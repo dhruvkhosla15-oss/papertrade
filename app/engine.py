@@ -403,8 +403,9 @@ class Engine:
         """Slippage on a user's market fill (owner's decision, 2 Dec 2026). Our book is a snapshot: a real market
         order of this size would move the price and lose a little to the queue, ours did not, and a quick scalper
         lived on that difference. A buy is filled market_slippage_pct % above the book price, a sell that much
-        below, on NSE / BSE / MCX / Currency. Market orders (and a stop once it is triggered) only: a limit order
-        never carries it. Not applied to the automatic square-off or the expiry settlement, nor to the daily check's accounts.
+        below, on NSE / BSE / MCX / Currency. A limit order the market has reached carries it too, but is never
+        filled worse than its own limit. Not applied to the automatic square-off or the expiry settlement, nor to
+        the daily check's accounts.
         Returns (price, text for the order's note)."""
         if ins.exchange not in self.THIN_EXCHANGES or px is None:
             return px, ""
@@ -1191,8 +1192,11 @@ class Engine:
                                 try:
                                     fill_at, note, _f = self.book_fill(db, ins, o.side, o.qty, limit_price=o.limit_price)
                                     note = note.split("; partial:")[0]
-                                    # (no market slippage on a limit order — owner's decision, 2 Dec 2026: it fills at the book
-                                    #  price, never worse than its limit. Slippage is for market orders and triggered stops.)
+                                    # Owner's decision, 2 Dec 2026 (his example: limit sell at 100, buyers at 100.10 -> 100.08;
+                                    # buyers at 100 -> 100; buyers at 99.98 -> no fill): a limit order the market has reached
+                                    # carries the market slippage on the book price, but is never filled worse than its limit.
+                                    fill_at, _sl = self.slip(db, db.get(User, o.user_id), ins, o.side, fill_at, limit=o.limit_price)
+                                    note += _sl
                                 except EngineError:
                                     continue       # depth at our price already taken — keep waiting
                                 if _f < o.qty:

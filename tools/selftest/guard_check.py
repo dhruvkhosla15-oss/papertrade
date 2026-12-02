@@ -160,8 +160,18 @@ lim = r.json().get("order", {}).get("limit_price"); oid = r.json().get("order", 
 time.sleep(2.5)
 ol = next((o for o in u.get("/api/orders").json() if o["id"] == oid), {})
 bid, ask = book(ol)
-ok("a limit order carries no slippage, even one priced to fill at once: it fills at the book price, within its limit",
-   ol.get("status") == "FILLED" and ask and abs(ol["fill_price"] - ask) < 0.006 and ol["fill_price"] <= lim and "slippage" not in owner_note(oid), json.dumps(ol)[:300] + " | " + owner_note(oid))
+mine = next(o for o in u.get("/api/orders").json() if o["id"] == oid)
+ok("a limit order the market has reached gets the book price with the 0.02% slippage, never worse than its limit",
+   ol.get("status") == "FILLED" and ask and ask < ol["fill_price"] <= lim and abs(ol["fill_price"] - round(ask * 1.0002, 2)) < 0.006
+   and "market slippage" in owner_note(oid), json.dumps(ol)[:300] + " | " + owner_note(oid))
+ok("...and the user sees only that fill price on the order", not mine.get("reason") and mine["fill_price"] == ol["fill_price"], json.dumps(mine)[:300])
+time.sleep(1.1)
+far = round(ask * 0.97 / 0.05) * 0.05
+r = u.post("/api/orders", json={"token": T, "side": "BUY", "lots": 1, "order_type": "LIMIT", "limit_price": far}); wid = r.json().get("order", {}).get("id")
+time.sleep(3)
+ow = next((o for o in u.get("/api/orders").json() if o["id"] == wid), {})
+ok("a limit order the market has not reached is not matched: it waits", ow.get("status") == "OPEN", json.dumps(ow)[:200])
+u.delete(f"/api/orders/{wid}")
 time.sleep(1.1)
 pos = [p for p in u.get("/api/positions").json() if p["token"] == T]
 r = u.post(f"/api/positions/{pos[0]['id']}/close")
@@ -241,7 +251,9 @@ e = M.engine; fut = NS(exchange="NFO", tick_size=0.05); usr = NS(username="someo
 slips = {"buy": e.slip(db, usr, fut, "BUY", 3400.0)[0], "sell": e.slip(db, usr, fut, "SELL", 3400.0)[0],
          "capped": e.slip(db, usr, fut, "BUY", 3400.0, limit=3400.2)[0], "capped_sell": e.slip(db, usr, fut, "SELL", 3400.0, limit=3399.9)[0],
          "crypto": e.slip(db, usr, NS(exchange="CRYPTO", tick_size=0.5), "BUY", 3400.0)[0],
-         "probe": e.slip(db, NS(username="zz-probe-a"), fut, "BUY", 3400.0)[0]}
+         "probe": e.slip(db, NS(username="zz-probe-a"), fut, "BUY", 3400.0)[0],
+         "ex_limit_better": e.slip(db, usr, fut, "SELL", 100.10, limit=100.0)[0], "ex_limit_at": e.slip(db, usr, fut, "SELL", 100.0, limit=100.0)[0],
+         "ex_market": e.slip(db, usr, fut, "SELL", 100.0)[0]}
 os.environ["PT_MIN_HOLD_FROM"] = "2099-01-01T08:00"
 early = (watch.hold_notice(e), e.hold_left(db, db.get(User, scal), 111, 10)[0])
 db.add(Trade(user_id=scal, token=111, symbol="TFUT", exchange="NFO", side="BUY", qty=10, price=100.0, created_at=datetime.utcnow())); db.commit()
@@ -275,6 +287,10 @@ if w:
     ok("the safety check's own test accounts and masters are left out", "zz-probe-a" not in rows and "mst" not in rows)
     ok("a master's user is watched too, under his master's name", "subuser" in w["flagged"] and rows["subuser"]["master"] == "MST")
     sl = w["slips"]
+    ok("the owner's example: limit sell at 100 with buyers at 100.10 -> 100.08; buyers at 100 -> 100; market sell at 100 -> 99.98",
+       sl["ex_limit_better"] == 100.08 and sl["ex_limit_at"] == 100.0 and sl["ex_market"] == 99.98, json.dumps(sl))
+    for k_ in ("ex_limit_better", "ex_limit_at", "ex_market"):
+        sl.pop(k_, None)
     ok("slippage sums: buy 3400 -> 3400.68, sell -> 3399.32; a limit caps it; crypto and the check's own accounts are untouched",
        sl == {"buy": 3400.68, "sell": 3399.32, "capped": 3400.2, "capped_sell": 3399.9, "crypto": 3400.0, "probe": 3400.0}, json.dumps(sl))
     nt = w["notice"]

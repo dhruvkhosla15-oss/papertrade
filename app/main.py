@@ -1831,6 +1831,12 @@ def _period_pnl(db, u, f: date, t: date, overall_now: float):
     if f > today:
         return 0.0
     first = db.query(Ledger).filter_by(user_id=u.id).order_by(Ledger.created_at).first()
+    if first is not None and (first.created_at + IST).date() > t:
+        # The whole period lies before the account existed: nothing happened in it. Its end used to be read from
+        # the day-start record of the account's first day, which is written up to 45 seconds after the account
+        # is created, possibly after its first trades: an account made on Monday 30 Nov that traded at once
+        # showed -11,427.24 for the week 23-29 Nov, and for "yesterday" (found 3 Dec 2026). Display only.
+        return 0.0
     if first is None or (first.created_at + IST).date() >= f:
         # The account did not exist before this period: it started from zero. (Its day-start record for
         # that first day is written some seconds after it was created, possibly after its first trades,

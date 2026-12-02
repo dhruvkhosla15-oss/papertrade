@@ -2332,6 +2332,24 @@ ok("timing: an average more than 5% away from the index is not used (settled on 
 feed.has_expiry_average = False
 # ==== end of the timing block =========================================================================================
 
+# ---- a period that ends before the account existed (Accounts officer, 3 Dec 2026) ------------------------------------
+# The day-start record of an account's first day is written up to 45 seconds after the account is created, possibly
+# after its first trades. A period ending the day before (yesterday on the Daily view, last week's Excel file of an
+# account made on a Monday) was measured up to that record: an account made on Monday 30 Nov that traded at once
+# showed -11,427.24 for the week 23-29 Nov, in which it did not exist.
+_nd = day(W40, 4, 10); XN = 67
+feed.instruments[XN] = Instrument(XN, "NIFTYNFUT", "NIFTY", "NFO", "NFO-FUT", "FUT", FAR, 0, 75, 0.05)
+at(_nd); px(nifty=26300); feed.set(XN, 26305.0)
+mk_user("newcomer", 2_000_000); trade("newcomer", XN, "BUY", 2)
+feed.set(XN, 26150.0); W.remember_marks(engine, db)
+M.take_day_snaps(db, iso(_nd)); db.expire_all()                       # the record of its first day, written after its first trade
+_nb = [M.build_report(db, [users["newcomer"]], iso(a), iso(b))["users"][0] for a, b in
+       ((_nd - timedelta(days=1), _nd - timedelta(days=1)), (_nd - timedelta(days=11), _nd - timedelta(days=5)))]
+ok("new account: yesterday and last week, when it did not exist, show no result (not its first day-start record)",
+   all(r["period_pnl"] == 0 and r["total_pnl"] == 0 and r["open_pnl"] == 0 for r in _nb), str([(r["period_pnl"], r["total_pnl"]) for r in _nb]))
+_nt = M.build_report(db, [users["newcomer"]], iso(_nd), iso(_nd))["users"][0]
+ok("new account: its first day is measured from zero", _nt["period_pnl"] is not None and near(_nt["period_pnl"], _nt["overall_pnl"], 0.011) and _nt["overall_pnl"] < -20000, f"{_nt['period_pnl']} vs {_nt['overall_pnl']}")
+
 if __name__ == "__main__":
     print(f"\nWEEKLY SIMULATION: {checks['pass']} passed, {checks['fail']} failed")
     sys.exit(1 if checks["fail"] else 0)

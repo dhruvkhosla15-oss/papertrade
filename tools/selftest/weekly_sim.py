@@ -2351,6 +2351,35 @@ ok("new account: yesterday and last week, when it did not exist, show no result 
    and _nt["period_pnl"] is not None and near(_nt["period_pnl"], _nt["overall_pnl"], 0.011) and _nt["overall_pnl"] < -20000,
    str([(r["period_pnl"], r["total_pnl"]) for r in _nb]) + f" first day {_nt['period_pnl']} vs {_nt['overall_pnl']}")
 
+# ==== Risk officer, 3 Dec 2026: an Exit whose position is closed while the Exit waits for its turn (the wait before a
+# ==== fill is 1.5 s since 2 Dec): the press was answered with a server error =========================================
+from fastapi import HTTPException as _HTTPErr
+at(datetime(2026, 12, 10, 11, 5)); feed.set(F_CRUDE, 6000); engine._consumed.clear()
+mk_user("gone", 3_000_000); trade("gone", F_CRUDE, "BUY", 2)
+_gp = db.query(Position).filter_by(user_id=users["gone"].id, token=F_CRUDE, is_closed=False).first().id
+_og = M._order_guard
+
+
+async def _closed_meanwhile(d, u, tok):                     # stands for the wait, during which the square-off closes the position
+    engine._consumed.clear()
+    engine._force_close(d, u, d.get(Position, _gp), "Auto square-off — closed while the Exit waited"); d.commit()
+
+
+M._order_guard = _closed_meanwhile
+try:
+    run(M.close_position(_gp, users["gone"], db)); _ans = "answered as if something had been sold"
+except _HTTPErr as e:
+    _ans = f"{e.status_code} {e.detail}"
+except Exception as e:
+    _ans = f"server error ({type(e).__name__})"
+finally:
+    M._order_guard = _og
+db.rollback(); db.expire_all()
+ok("Exit pressed, the position is closed by the square-off while the Exit waits: answered plainly ('already been closed'), no server error, nothing sold twice",
+   _ans == "400 This position has already been closed" and _rq("gone", F_CRUDE) == 0
+   and db.query(Trade).filter_by(user_id=users["gone"].id, token=F_CRUDE, side="SELL").count() == 1, _ans)
+# ==== end of the Risk officer's block, 3 Dec 2026 =====================================================================
+
 if __name__ == "__main__":
     print(f"\nWEEKLY SIMULATION: {checks['pass']} passed, {checks['fail']} failed")
     sys.exit(1 if checks["fail"] else 0)

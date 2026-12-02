@@ -1431,6 +1431,11 @@ async def close_position(pos_id: int, user: User = Depends(current_user), db: Se
                 break          # book ran out of depth: stop here, the rest stays open
             left -= n
         cancelled = engine.cancel_pending_for(db, user, p.token) if left == 0 else 0
+    if o is None:
+        # The position was closed while this Exit waited for its turn (the wait before a fill is 1.5 s since 2 Dec
+        # 2026): by the automatic square-off, a margin call, the user's own stop-loss, an expiry or a Square off.
+        # Nothing is left to sell. The press used to be answered with a server error (found 3 Dec 2026).
+        raise HTTPException(400, "This position has already been closed")
     return {"order": engine.order_dict(o), "cancelled_orders": cancelled}
 
 

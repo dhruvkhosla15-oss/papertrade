@@ -2277,6 +2277,15 @@ for _p in db.query(Position).filter_by(user_id=users["tmis"].id).all():
     _p.opened_at = _xd - IST                                             # opened today (on the simulated clock)
 db.commit()
 os.environ["PT_SESSION_END"] = "1"
+XC = 67                                                                  # a currency future on its last day (it stops at 12:30 pm)
+feed.instruments[XC] = Instrument(XC, "USDINRXFUT", "USDINR", "CDS", "CDS-FUT", "FUT", _xe, 0, 1000, 0.0025)
+feed.set(XC, 95.40, spread=0.02); trade("tmis", XC, "BUY", 1, product="MIS")
+for _p in db.query(Position).filter_by(user_id=users["tmis"].id, token=XC).all():
+    _p.opened_at = _xd - IST
+db.commit()
+at(_xat(12, 16)); engine._consumed.clear(); run(engine.session_end_pass()); db.expire_all()
+ok("timing: Currency is unchanged: an intraday position in a currency future on its last day is not squared off at 12:15 pm (it is settled at 12:30 pm as before)",
+   _xq("tmis", XC) == 1000, str(_xq("tmis", XC)))
 at(_xat(15, 19)); engine._consumed.clear(); run(engine.session_end_pass()); db.expire_all()
 _before = _xq("tmis", XF)
 at(_xat(15, 21)); engine._consumed.clear(); run(engine.session_end_pass()); db.expire_all()

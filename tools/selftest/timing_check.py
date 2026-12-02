@@ -47,7 +47,17 @@ ok("a stock: weighted by the volume of each minute (one heavy minute at 1,010 pu
 broker(bars(20, 500))
 ok("too few minutes in the half hour (20 of 30): no average yet", f.expiry_average(2, DAY) is None)
 broker(bars(28, 500))
-ok("a quiet stock that missed two minutes still gets its average", f.expiry_average(2, DAY) is not None)
+ok("a quiet stock that missed two minutes still gets its average (asked after 3:36 pm)", f.expiry_average(2, DAY, now=datetime(2026, 12, 8, 15, 46)) is not None)
+_late = bars(27, 0, base=26200.0, step=0.0)                      # the index stood at 26,200 for 27 minutes ...
+_full = _late + [dict(b, close=26200.0 - 20 * (i + 1)) for i, b in enumerate(bars(3, 0, start=datetime(2026, 12, 8, 15, 27), base=26200.0, step=0.0))]   # ... and fell 60 points in the last three
+broker(_late)
+ok("an index at 3:31 pm with the last three minutes not yet in the broker's history: no average yet (it was taken as 26,200.00; the half hour's is 26,196.00)",
+   f.expiry_average(1, DAY, now=datetime(2026, 12, 8, 15, 31, 5)) is None, str(f.expiry_average(1, DAY, now=datetime(2026, 12, 8, 15, 31, 5))))
+broker(_full)
+v = f.expiry_average(1, DAY, now=datetime(2026, 12, 8, 15, 32, 5))
+ok("...a minute later the half hour is complete: 26,196.00", v is not None and abs(v - 26196.0) < 1e-6, str(v))
+broker(_late)
+ok("...and if the minutes never come, from 3:36 pm the 27 there are are used rather than waiting for ever", f.expiry_average(1, DAY, now=datetime(2026, 12, 8, 15, 36, 5)) is not None)
 broker(bars(30, 500, start=datetime(2026, 12, 8, 14, 20)) + bars(30, 500, start=datetime(2026, 12, 7, 15, 0)))
 ok("minutes outside 3:00-3:30 pm, or of another day, are not counted", f.expiry_average(2, DAY) is None)
 broker(bars(30, 500, base=200.0, step=0.0) + bars(10, 500, start=datetime(2026, 12, 8, 15, 30), base=900.0, step=0.0))

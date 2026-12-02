@@ -1436,9 +1436,11 @@ class Engine:
         if not st["open"]:
             return None
         sq = datetime.fromisoformat(st["closes_at"]) - timedelta(minutes=SQUARE_OFF_MIN.get(ex, 10))
-        if expiry == n.date().isoformat():
+        if expiry == n.date().isoformat() and ex in ("NFO", "BFO"):
             # a contract expiring today may stop before the segment closes (an index contract at 3:30 pm from
-            # 7 Dec 2026): ten minutes before its own last moment
+            # 7 Dec 2026): ten minutes before its own last moment. NSE / BSE only: a currency contract on its last
+            # day (it stops at 12:30 pm) is left to its settlement as before; without this an intraday currency
+            # position was squared off at 12:15 pm at the book from the day this code went live (found 3 Dec 2026)
             _i = self.feed.instruments.get(token)
             _hm = _ets(ex, n.date(), index=bool(_i is not None and ex in ("NFO", "BFO") and _kind(ex, _i.name) == "index"))
             _last = datetime.combine(n.date(), datetime.strptime(_hm, "%H:%M").time())

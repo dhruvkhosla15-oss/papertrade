@@ -347,7 +347,7 @@ class KiteFeed(PriceFeed):
 
     has_expiry_average = True
 
-    def expiry_average(self, token: int, day):
+    def expiry_average(self, token: int, day, now=None):
         """Average price of an underlying (an index, or a stock's NSE cash quote) from 3:00 to 3:30 pm on
         `day`, from the broker's one-minute history. A stock: weighted by each minute's traded volume. An
         index has no volume of its own: the mean of its 30 one-minute closing values. (The exchange works
@@ -364,6 +364,12 @@ class KiteFeed(PriceFeed):
             if d is not None and d.date() == day and d.hour == 15 and d.minute < 30:
                 bars.append(r)
         if len(bars) < 27:            # 30 minutes; a quiet stock can miss a minute or two
+            return None
+        if len(bars) < 30 and (now or datetime.utcnow() + timedelta(hours=5, minutes=30)) < datetime.combine(day, _t(15, 36)):
+            # The last minutes of the half hour can reach the broker's history a little late. An average worked
+            # out at 3:31 pm from 27 of the 30 minutes is not the half hour's average (an index that fell 60
+            # points over the last three minutes: 4 points off, 300 coins a NIFTY lot). Until 3:36 pm only the
+            # complete half hour counts; the contract waits meanwhile, as it does for the average itself.
             return None
         vol = sum(float(r.get("volume") or 0) for r in bars)
         if vol > 0:

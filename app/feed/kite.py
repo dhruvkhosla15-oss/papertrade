@@ -287,46 +287,80 @@ class KiteFeed(PriceFeed):
         threading.Thread(target=tell, daemon=True).start()
         return True
 
-    _rq_lock = threading.Lock()
+    _rq_lock = threading.Lock()        # one caller at a time talks to the broker
+    _rq_mu = threading.Lock()          # guards the two dicts below
     _rq_last = 0.0
+    _rq_pending: set = set()           # contracts somebody is waiting for
+    _rq_done: dict = {}                # token -> (time fetched, parsed price)
 
     def refresh_quote(self, token: int):
         """A fresh snapshot of one contract (price and order book) straight from the broker, for an order whose
         streamed price is a few seconds old (owner's decision of 2 Dec 2026: no fill on an old price). The
-        broker allows about one such request a second; a request that would have to wait more than two seconds
-        gives up. Returns the price in the same shape as a streamed one, or None. Runs off the event loop."""
+        broker allows about one such request a second, so one request carries every contract that is being
+        waited for at that moment: nobody waits much more than a second, however many orders arrive together.
+        Returns the price in the same shape as a streamed one, or None. Runs off the event loop."""
         ins = self.instruments.get(token)
         if not ins or not self.kite:
             return None
-        deadline = time.time() + 2.0
+        asked = time.time()
+        with self._rq_mu:
+            KiteFeed._rq_pending.add(token)
         with self._rq_lock:
+            with self._rq_mu:
+                got = KiteFeed._rq_done.get(token)
+                if got and got[0] >= asked:          # the request before ours already carried this contract
+                    KiteFeed._rq_pending.discard(token)
+                    return [got[1]]
             wait = KiteFeed._rq_last + 1.05 - time.time()
             if wait > 0:
-                if time.time() + wait > deadline:
-                    return None
-                time.sleep(wait)
+                time.sleep(min(wait, 1.05))
+            with self._rq_mu:
+                batch = [t for t in KiteFeed._rq_pending if t in self.instruments][:200]
+                KiteFeed._rq_pending.clear()
+            if token not in batch:
+                batch.append(token)
+            keys = {f"{self.instruments[t].exchange}:{self.instruments[t].symbol}": t for t in batch}
             KiteFeed._rq_last = time.time()
             try:
-                key = f"{ins.exchange}:{ins.symbol}"
-                q = (self.kite.quote([key]) or {}).get(key)
+                res = self.kite.quote(list(keys)) or {}
             except Exception as e:
                 log.warning("fresh quote failed %s: %s", ins.symbol, e)
                 return None
+            now = time.time()
+            mine = None
+            for key, tok in keys.items():
+                try:
+                    d = self._quote_to_price(tok, res.get(key))
+                except Exception:
+                    log.exception("fresh quote unreadable for %s", key)
+                    d = None
+                if d is None:
+                    continue
+                if tok == token:
+                    mine = d
+                with self._rq_mu:
+                    KiteFeed._rq_done[tok] = (now, d)
+            with self._rq_mu:
+                for k in [k for k, v in KiteFeed._rq_done.items() if now - v[0] > 30]:
+                    KiteFeed._rq_done.pop(k, None)
+            return [mine] if mine else None
+
+    def _quote_to_price(self, token: int, q):
         if not q or q.get("last_price") is None:
             return None
         lt = q.get("last_trade_time")
         if isinstance(lt, datetime) and lt.tzinfo is None:
             # the broker's REST answers carry India time without a zone; the stream's times are already right
             from datetime import timezone
-            q["last_trade_time"] = lt.replace(tzinfo=timezone(timedelta(hours=5, minutes=30)))
+            lt = lt.replace(tzinfo=timezone(timedelta(hours=5, minutes=30)))
         t = {"instrument_token": token, "last_price": q["last_price"], "ohlc": q.get("ohlc") or {},
-             "depth": q.get("depth") or {}, "last_trade_time": q.get("last_trade_time"),
+             "depth": q.get("depth") or {}, "last_trade_time": lt,
              "total_buy_quantity": q.get("buy_quantity"), "total_sell_quantity": q.get("sell_quantity")}
         if q.get("volume") is not None:
             t["volume_traded"] = q["volume"]
         if q.get("oi") is not None:
             t["oi"] = q["oi"]
-        return self._parse_ticks([t])
+        return self._parse_ticks([t])[0]
 
     def _on_ticks(self, ws, ticks):
         # runs in ticker thread; hand to asyncio loop

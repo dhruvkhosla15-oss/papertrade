@@ -1262,7 +1262,11 @@ async def _order_guard(db, user: User, token: int):
     age = feed.tick_age(token)
     if age is None or age <= fresh_s:
         return          # no price at all yet: the order waits for its first one below
-    got = await asyncio.get_event_loop().run_in_executor(None, feed.refresh_quote, token)
+    try:
+        got = await asyncio.get_event_loop().run_in_executor(None, feed.refresh_quote, token)
+    except Exception:
+        log.exception("fresh price fetch failed")
+        got = None
     if got:
         for d in got:
             feed._publish(d)

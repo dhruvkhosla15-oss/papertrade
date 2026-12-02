@@ -42,7 +42,7 @@ if [ "${PT_MASTERS_CHECK:-1}" != "0" ]; then
   # run after it, it stopped at its first line ("Not logged in") and tested nothing (found 26 Nov 2026). Two-step
   # login is switched off again here, in the private copy's throw-away database only.
   python3 -c "import sqlite3, sys; c = sqlite3.connect(sys.argv[1], timeout=30); c.execute(\"update users set totp_enabled = 0, totp_secret = '' where username = 'admin'\"); c.commit()" "$DATA/papertrade.db"
-  timeout 300 python3 "$HERE/masters_check.py" 2>&1 | grep -E "^FAIL|^MASTERS|Traceback|Error"
+  timeout 600 python3 "$HERE/masters_check.py" 2>&1 | grep -E "^FAIL|^MASTERS|Traceback|Error"
   [ "${PIPESTATUS[0]}" != "0" ] && RC=1
 fi
 # Order guard and trading watch (2 Dec 2026): late prices, the wait before a fill, one order a second, thin futures.

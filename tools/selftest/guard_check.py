@@ -160,8 +160,8 @@ lim = r.json().get("order", {}).get("limit_price"); oid = r.json().get("order", 
 time.sleep(2.5)
 ol = next((o for o in u.get("/api/orders").json() if o["id"] == oid), {})
 bid, ask = book(ol)
-ok("a limit order priced to fill at once pays the slippage too (no way round it), never more than its limit",
-   ol.get("status") == "FILLED" and ask and ask < ol["fill_price"] <= lim and abs(ol["fill_price"] - round(ask * 1.0002, 2)) < 0.006, json.dumps(ol)[:300])
+ok("a limit order carries no slippage, even one priced to fill at once: it fills at the book price, within its limit",
+   ol.get("status") == "FILLED" and ask and abs(ol["fill_price"] - ask) < 0.006 and ol["fill_price"] <= lim and "slippage" not in owner_note(oid), json.dumps(ol)[:300] + " | " + owner_note(oid))
 time.sleep(1.1)
 pos = [p for p in u.get("/api/positions").json() if p["token"] == T]
 r = u.post(f"/api/positions/{pos[0]['id']}/close")

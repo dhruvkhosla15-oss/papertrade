@@ -576,8 +576,12 @@ def ui_block_2dec(br, actx, uctx, ok):
         page.evaluate("async (t) => { const i = await api('/instrument/' + t); openSheet(i, 'BUY'); }", fut["token"])
         until("document.querySelectorAll('#sheet .depth td.b').length > 0 && document.querySelectorAll('#sheet .depth td.a').length > 0")
         bid = page.evaluate(CR, "#sheet .depth td.b"); ask = page.evaluate(CR, "#sheet .depth td.a")
-        ok("User, light theme: the at-the-money strike and the market-depth prices stand out from their background (at least 3 to 1)",
-           all(x is not None and x >= 3.0 for x in (atm, bid, ask)), f"strike {atm}, bid {bid}, ask {ask}")
+        # (3 Dec 2026) ... and the red warning bar ("Margin shortfall", "Price feed down"): pale red on pale pink, its bold heading 1.04 to 1
+        page.evaluate("() => { const mb = document.querySelector('#marginBar'); mb.dataset.was = mb.className; mb.innerHTML = '<span><b>Margin shortfall</b> — your Available Balance is below zero.</span>'; mb.className = 'feedbar'; }")
+        bar = page.evaluate(CR, "#marginBar span"); barb = page.evaluate(CR, "#marginBar b")
+        page.evaluate("() => { const mb = document.querySelector('#marginBar'); mb.innerHTML = ''; mb.className = mb.dataset.was || 'feedbar hidden'; }")
+        ok("User, light theme: the at-the-money strike, the market-depth prices and the red warning bar stand out from their background (at least 3 to 1)",
+           all(x is not None and x >= 3.0 for x in (atm, bid, ask, bar, barb)), f"strike {atm}, bid {bid}, ask {ask}, warning bar {bar}, its heading {barb}")
         btc = next((x for x in A.get(f"{B}/api/search?q=BTC").json() if x.get("segment") == "CRYPTO-PERP"), None)
         page.evaluate("() => closeSheet()")
         page.evaluate("async (t) => { const i = await api('/instrument/' + t); openSheet(i, 'BUY'); }", btc["token"])

@@ -2849,14 +2849,15 @@ def admin_user_detail(uid: int, admin: User = Depends(current_admin), db: Sessio
     u = db.get(User, uid)
     if not u:
         raise HTTPException(404)
-    return _user_detail(db, u)
+    return _user_detail(db, u, full=True)
 
 
-def _user_detail(db, u: User) -> dict:
+def _user_detail(db, u: User, full: bool = False) -> dict:
+    # full: the owner's panel shows an order's whole note; a master's panel shows what the user sees
     uid = u.id
     return {"user": _user_dict(u), "funds": engine.funds(db, u),
             "positions": [engine.position_dict(p) for p in db.query(Position).filter_by(user_id=uid, is_closed=False)],
-            "orders": [engine.order_dict(o) for o in db.query(Order).filter_by(user_id=uid).order_by(Order.id.desc()).limit(100)],
+            "orders": [engine.order_dict(o, full=full) for o in db.query(Order).filter_by(user_id=uid).order_by(Order.id.desc()).limit(100)],
             "trades": [{"id": t.id, "symbol": t.symbol, "side": t.side, "qty": t.qty, "price": t.price,
                         "realised_pnl": t.realised_pnl, "commission": t.commission or 0.0, "created_at": t.created_at.isoformat() + "Z"}
                        for t in db.query(Trade).filter_by(user_id=uid).order_by(Trade.id.desc()).limit(200)],
@@ -3639,7 +3640,7 @@ def build_xlsx(db: Session, users: List[User], from_: Optional[str], to: Optiona
         sheet("Order Book", ["Date", "Time (IST)"] + tcol + ["Contract", "Side", "Type", "Lots", "Qty", "Limit Price", "Trigger Price", "Fill Price", "Status", "Note"],
               [[_ist_date(o.created_at), (o.created_at + IST).strftime("%H:%M:%S")] + tval(o.user_id) + [o.symbol, o.side, o.order_type,
                 o.lots, o.qty, o.limit_price, o.trigger_price, o.fill_price, o.status,
-                " · ".join(x for x in (o.reason, o.carry_note) if x)] for o in orders],
+                " · ".join(x for x in (engine.public_reason(o.reason), o.carry_note) if x)] for o in orders],
               money_cols=(sh(8), sh(9), sh(10)), int_cols=(sh(6), sh(7)), statement="Order Book",
               summary=f"Orders {len(orders)}   ·   Filled {cnt('FILLED')}   ·   Open {cnt('OPEN')}   ·   Rejected {cnt('REJECTED')}   ·   Cancelled {cnt('CANCELLED')}")
     # ---- P&L Statement --------------------------------------------------------------------------

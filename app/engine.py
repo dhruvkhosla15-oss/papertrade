@@ -1958,7 +1958,27 @@ class Engine:
 
     # ---- serialisers ----------------------------------------------------------------
     @staticmethod
-    def order_dict(o: Order) -> dict:
+    def public_reason(reason):
+        """The order's note as a user sees it (owner's decision, 2 Dec 2026): a fill that carries the market
+        slippage shows its fill price only — not the book prices it was matched against, nor the slippage line.
+        The full note stays on the order for the owner's panel. Nothing is replaced by other figures."""
+        r = reason or ""
+        if "market slippage" not in r:
+            return reason
+        r = r.split("market slippage")[0].rstrip("; ").strip()
+        if r.startswith("matched vs book"):
+            r = r.split("; ", 1)[1] if "; " in r else ""
+        return r or None
+
+    @staticmethod
+    def order_dict(o: Order, full: bool = False) -> dict:
+        d = Engine._order_dict(o)
+        if not full:
+            d["reason"] = Engine.public_reason(d["reason"])
+        return d
+
+    @staticmethod
+    def _order_dict(o: Order) -> dict:
         return {"id": o.id, "token": o.token, "symbol": o.symbol, "exchange": o.exchange, "side": o.side, "leverage": o.leverage,
                 "order_type": o.order_type, "lots": o.lots, "qty": o.qty, "limit_price": o.limit_price,
                 "validity": o.validity or "DAY", "product": o.product or "NRML",

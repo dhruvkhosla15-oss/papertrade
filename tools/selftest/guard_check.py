@@ -130,8 +130,12 @@ ok("the owner's activity record says what changed", any("new futures: max buy/se
 import re
 
 
+def owner_note(oid):
+    return next((o.get("reason") or "" for o in own.get(f"/api/admin/users/{uid}/detail").json()["orders"] if o["id"] == oid), "")
+
+
 def book(o):
-    m = re.search(r"bid ([\d.]+) / ask ([\d.]+)", o.get("reason") or "")
+    m = re.search(r"bid ([\d.]+) / ask ([\d.]+)", owner_note(o.get("id")))
     return (float(m.group(1)), float(m.group(2))) if m else (None, None)
 
 
@@ -139,7 +143,10 @@ own.post("/api/admin/test/stale", params={"token": T, "no_quote": False})
 time.sleep(4.5)
 r, _ = order(u); ob = r.json().get("order", {}); bid, ask = book(ob)
 ok("a market buy is filled 0.02% above the selling price in the book", r.status_code == 200 and ask and abs(ob["fill_price"] - round(ask * 1.0002, 2)) < 0.006
-   and ob["fill_price"] > ask and "market slippage 0.02%" in ob["reason"], json.dumps(ob)[:300])
+   and ob["fill_price"] > ask and "market slippage 0.02%" in owner_note(ob["id"]), json.dumps(ob)[:300])
+mine = next(o for o in u.get("/api/orders").json() if o["id"] == ob["id"])
+ok("the user sees the fill price only: no slippage line and no book prices on his order (the owner's panel keeps the full note)",
+   not ob.get("reason") and not mine.get("reason") and mine["fill_price"] == ob["fill_price"], json.dumps(mine)[:300])
 time.sleep(1.1)
 r, _ = order(u, side="SELL"); os_ = r.json().get("order", {}); bid, ask = book(os_)
 ok("a market sell (and so an exit) is filled 0.02% below the buying price in the book", r.status_code == 200 and bid and abs(os_["fill_price"] - round(bid * 0.9998, 2)) < 0.006
@@ -161,7 +168,7 @@ r = u.post(f"/api/positions/{pos[0]['id']}/close")
 settings(own, market_slippage_pct=0)
 time.sleep(1.1)
 r, _ = order(u); o0 = r.json().get("order", {}); bid, ask = book(o0)
-ok("slippage set to 0 by the owner: the fill is the book price again", r.status_code == 200 and "slippage" not in o0["reason"] and abs(o0["fill_price"] - ask) < max(0.5, ask * 0.0001), json.dumps(o0)[:300])
+ok("slippage set to 0 by the owner: the fill is the book price again", r.status_code == 200 and "slippage" not in owner_note(o0["id"]) and "matched vs book" in (o0["reason"] or "") and abs(o0["fill_price"] - ask) < max(0.5, ask * 0.0001), json.dumps(o0)[:300])
 settings(own, market_slippage_pct=0.02)
 time.sleep(1.1)
 pos = [p for p in u.get("/api/positions").json() if p["token"] == T]

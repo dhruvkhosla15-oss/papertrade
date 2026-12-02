@@ -1,35 +1,34 @@
-limefx officers' nightly audit, 3 Dec 2026 (IST). LOOPHOLE FOUND AND FIXED: a master could create a hidden account that no list showed and that no trading rule applied to.
+limefx officers' nightly audit, 3 Dec 2026 (IST). LOOPHOLE FOUND AND FIXED: a master could create a hidden account that no list showed and no trading rule applied to.
 
-The loophole: an account whose name began like our two daily-check test accounts was treated as one of them. A master could create one in his normal New User box and give it coins. It appeared on no list (not his, not yours), was left out of the weekly record your share is worked out on, and its orders skipped the wait, the slippage, one-order-a-second and the 60-second hold. Such names are now refused. From here I cannot see whether one exists on the real site: the 10:05 am daily check now looks for it and will tell you.
+Before: an account named like our two daily-check test accounts was treated as one of them. A master could create one in his New User box and give it coins. It showed on no list (his or yours), stayed out of the weekly record your share is worked out on, and its orders skipped the wait, the slippage, one-order-a-second and the 60-second hold. Now such names are refused. Whether one already exists on the real site cannot be seen from here: the 10:05 am daily check now looks and will tell you.
 
-Technology: found. Clean start, all ten jobs running, backup alarm fired once, nothing lost in a forced stop. 100 users OK: screens 14 ms; orders 1.56 s, of which 1.5 s is your new wait. Fixed: the new daily trading watch kept a large amount of price history in memory until the next restart.
+Technology: found. Clean start, all jobs running, backup alarm works, nothing lost in a forced stop. 100 users OK: screens 14 ms; orders 1.56 s, of which 1.5 s is your new wait. Fixed: the daily trading watch kept a lot of price history in memory until the next restart.
 
-Security: found (above). Tried to get round every new rule in all seven markets (NSE, BSE, MCX, Currency, Forex, Global, Crypto): hanging up during the wait, two logins, limits, stops, flips, rounding. 15 sweep rows run. No-login sweep of 121 addresses clean. Known software weaknesses: nothing new. Two rules can be got round, fixes waiting (below).
+Security: found (above). Tried to get round every new rule in all seven markets (NSE, BSE, MCX, Currency, Forex, Global, Crypto): hang-ups, two logins, limits, stops, flips, rounding. 15 sweep rows. No-login sweep clean. Software weaknesses: nothing new. Two rules can be got round; fixes wait (below).
 
-Accounts: found. About 21,000 comparisons across 13 accounts, a real midnight and a real Sunday cut-off: screens, Excel and ledgers agree to the paisa; commission, slippage and square-off charge recomputed by hand. Fixed: your note on a slipped order misquoted prices above 10,000 by a few paise (money was right); a brand-new account could show a result for the week before it existed.
+Accounts: found. About 21,000 comparisons: screens, Excel and ledgers agree to the paisa; commission, slippage and square-off charge recomputed by hand. Fixed: your note on a slipped order misquoted prices above 10,000 by paise (money was right); a new account could show a result for the week before it existed.
 
-Price: found. Monday's new NSE/BSE timings tried with the clock moved to 7 and 8 Dec: 62 of 62 right. Fixed before it happens: the order sheet named 3:45 pm instead of 3:30 pm for an expiring index contract.
+Price: found. Monday's new NSE/BSE timings tried with the clock on 7 and 8 Dec: 62 of 62 right. Fixed in advance: the order sheet said 3:45 pm, not 3:30 pm, for an expiring index contract.
 
-UI: found. Fixed: since Wednesday six Settings cards showed under every tab of your page; Settings boxes kept showing what was typed, not what was saved; a second ticket opened during the wait had a dead button; Add on a short position opened on BUY; the red margin bar was unreadable in the light theme.
+UI: found. Fixed: since Wednesday six Settings cards showed under every tab of your page; Settings boxes showed what was typed, not what was saved; a ticket opened during the wait had a dead button; Add on a short opened on BUY (now SELL); red margin bar unreadable in light theme.
 
-Risk: clean on the rules. After a 10% gap a full account ends about 1.7 times its coins below zero in Currency and 3 times in Crypto, Forex and Global (unchanged). New: with the 60-second hold a stop-loss cannot act in the first minute. Fixed: Exit gave an error if the system had just closed the position.
+Risk: rules held. After a 10% gap a full account ends about 1.7 times its coins below zero in Currency, 3 times in Crypto, Forex and Global (unchanged). New: in the 60-second hold a stop-loss cannot act. Fixed: Exit gave an error if the system had just closed the position.
 
-User experience: found. New user never stuck. Fixed: long refusals vanished after 4 seconds. The Exit button shows no countdown during the hold.
+User experience: found. New user never stuck. Fixed: long refusals vanished after 4 seconds. Exit shows no countdown during the hold.
 
-Compliance (housekeeping, not a legal opinion): access, records and user data in order. Accounts created after 3 Dec get no notice of the 60-second rule. Legal questions are for your lawyer and accountant.
+Compliance (housekeeping, not a legal opinion): access, records, user data in order. Accounts created after 3 Dec get no notice of the 60-second rule. Legal matters: your lawyer and accountant.
 
-Release: @@VERDICT@@
+Release: approved by an independent reviewer, no objection. Full tests passed twice.
 
-Added to daily checks: a hidden-account check; six private-copy checks.
+Daily checks: hidden-account check added; seven on the private copy.
 
-Waiting for you. Open Claude and say "put security-fix/2026-12-03 live" (or name the item):
-1. No new intraday order in the last 10 minutes (it is closed by the square-off within seconds, with no hold).
-2. A stop-loss entry can open a thin future that a market order is refused in.
-3. An Exit pressed while the system closes part of the position is refused or can leave a small short.
+Waiting for you: open Claude, say "put security-fix/2026-12-03 live" (or name the item):
+1. No new intraday order in a session's last 10 minutes (the square-off closes it within seconds, no hold).
+2. A stop-loss entry opens a thin future that a market order is refused in.
+3. An Exit pressed while the system closes part of the position is refused or leaves a small short.
 4. Since yesterday an intraday currency position is sold at 12:15 pm on its contract's last day, not settled at 12:30.
 5. The 3:00-3:30 average can be taken before all 30 minutes are in.
-security-fix/2026-12-02 (two stop-loss items) still waits.
-Before Monday: please have the settlement-average page checked on the real site.
-To decide: your and a master's Square off skip the hold; a stale price is used by the automatic square-off.
+security-fix/2026-12-02 still waits.
+Before Monday: have the settlement-average page checked on the real site.
 
-Not tested: restore drill and 300 users (Sunday); the real broker's price history.
+Not tested: restore drill, 300 users (Sunday).

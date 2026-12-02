@@ -1006,7 +1006,27 @@ result reviewed. Not a Sunday night: no restore drill, no 300-user test (both du
 - C5: whether the business is within the law is for the owner's lawyer and accountant.
 
 #### Release
-@@RELEASE@@
+- Independent reviewer (fresh agent; saw only the diff against live, the rules, D's conditions and the list of
+  claims; compiled the changed files, ran a syntax check on every page script and a tag-balance parse of the
+  three pages, which also confirmed the stray closing tag on the live owner's page): **APPROVED, no blocker.**
+  Remarks: the chart-memory limit could fail one chart request when two arrive at the same instant (made safe
+  before the push, in the same release); an evicted chart is re-asked instead of served stale after a broker
+  failure (only above 40 charts in use); the Exit's "already been closed" answer still cancels that contract's
+  waiting orders first, as the code did before the error; "Add" on a short now opens on SELL (the owner should
+  know the default changed: in the report); the new daily check would fail every day if the owner ever deleted
+  one of the two test accounts (they are on no list). He could not run the checks or see the live database: an
+  old account with trades dated before its first ledger line would now show 0 for those old periods.
+- Held by the officers before the review, on `security-fix/2026-12-03` (each changes what happens to a user's own
+  order or position, or is a new rule): intraday after the square-off time, the thin-futures rule at the fill,
+  the Exit capped to what is left, Currency left unchanged, the complete half hour. On that branch: weekly
+  simulation 6918 / 0, timing 12 / 0, guard 51 / 0, safety check 304 / 0 (run isolated on a loaded machine: fewer
+  checks ran, none failed), no server error; the browser and Masters checks were NOT run on it.
+- Check counts tonight: attack checks 2 (daily check: hidden accounts; guard_check: hang-up), normal-working 6
+  (limit 5: site_check 3, guard_check 1, weekly_sim 2; one over, because every fault fixed keeps a check).
+- Not tested: the restore drill and 300 users (Sunday); the hosting's Python 3.12; the real off-server send; the
+  real broker's history and fresh quote; whether a hidden account exists on the live site (the 10:05 am check
+  tells); the master's page in the light theme by eye; partial fills inside the holding time; rows 20 and 54.
+- Final gates: @@GATES@@
 
 ### 2026-12-02 (officers' nightly audit, night of 1 → 2 Dec; the first since 26 Nov) — no loophole; five display faults fixed and live; two stop-loss faults wait on `security-fix/2026-12-02`
 Self-test at the start (main 45abba3): safety check 329 / 0, browser check 325 / 0, Masters check 92 / 0, weekly

@@ -652,8 +652,15 @@ def ui_block_3dec(br, actx, uctx, ok):
         mid = page.evaluate("() => [document.querySelector('#oSubmit').textContent, document.querySelector('#oSubmit').disabled]")
         until(page, "!document.querySelector('#oSubmit').disabled", 9000); page.wait_for_timeout(400)
         end = page.evaluate("() => [document.querySelector('#oSubmit').textContent, !document.querySelector('#sheet').classList.contains('hidden'), state.sel.symbol]")
-        ok("User order ticket: another contract's ticket shows '—' until its own margin arrives; opened while an order waits for its fill it says 'Placing…', stays open when that order fills, and its button comes back as its own side",
-           marg and mid == ["Placing…", True] and end == ["SELL", True, mcx["symbol"]], f"{marg_info}; during the wait {mid}, after it {end}")
+        page.evaluate("() => closeSheet()")
+        # ... and "Add" on a SHORT position opens the ticket on SELL (it opened on BUY, which closes the short)
+        page.evaluate("() => showTab('positions')"); until(page, "state.positions.length > 0 && document.querySelectorAll('[data-add]').length > 0", 8000)
+        sh = page.evaluate("() => { const p = state.positions.find(x => x.qty < 0); if (!p) return null; state.sel = null; document.querySelector(`[data-add=\"${p.token}\"]`).click(); return p.token; }")
+        addside = None
+        if sh:
+            until(page, "!!state.sel && !document.querySelector('#sheet').classList.contains('hidden')", 8000); addside = page.evaluate("() => [state.side, document.querySelector('#oSubmit').textContent]")
+        ok("User order ticket: another contract's ticket shows '—' until its own margin arrives; opened while an order waits for its fill it says 'Placing…', stays open when that order fills, and its button comes back as its own side; Add on a short position opens on SELL",
+           marg and mid == ["Placing…", True] and end == ["SELL", True, mcx["symbol"]] and addside in (None, ["SELL", "SELL"]), f"{marg_info}; during the wait {mid}, after it {end}; Add on a short {addside}")
         page.evaluate("() => closeSheet()"); page.wait_for_timeout(1200)
         uctx.request.post(f"{B}/api/orders", data={"token": fut["token"], "side": "SELL", "lots": 1})      # the lot bought above goes back
         # (4) NSE / BSE timing of 7 Dec 2026: on its expiry day an index contract stops at 3:30 pm and an intraday position in

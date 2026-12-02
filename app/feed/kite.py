@@ -487,7 +487,33 @@ class KiteFeed(PriceFeed):
         if data:
             log.info("candles %s %s: %d rows, first %s last %s", ins.symbol, kint, len(data), rows[0]["date"], rows[-1]["date"])
         cached[key] = {"ts": now, "data": data}
+        if len(cached) > self._CANDLE_KEEP:
+            # The answers were kept for good: every contract anybody had opened a chart of since the restart
+            # stayed in memory (thousands of bars each). Only the newest few are kept (found 3 Dec 2026).
+            for k in sorted(cached, key=lambda k: cached[k]["ts"])[:len(cached) - self._CANDLE_KEEP]:
+                cached.pop(k, None)
         return data
+
+    _CANDLE_KEEP = 40       # chart answers kept in memory at one time (each is re-asked after 30 to 90 seconds anyway)
+
+    def minute_bars(self, token: int, start: datetime, end: datetime):
+        """One-minute bars of one contract between two moments (UTC), for the daily trading watch: only the
+        minutes it looks at, and nothing kept. (It used to go through candles(): 55 days of one-minute bars
+        for every contract traded that day, each answer kept in the chart cache until the next restart: about
+        8 MB a contract, 400 MB for 40 contracts; found 3 Dec 2026.) [] when the broker cannot answer."""
+        ins = self.instruments.get(token)
+        if not ins or not self.kite or not self.token_valid_today():
+            return []
+        ist = timedelta(hours=5, minutes=30)          # the broker reads a time without a zone as India time
+        rows = self.kite.historical_data(token, start + ist - timedelta(minutes=1), end + ist + timedelta(minutes=1), "minute") or []
+        out = []
+        for r in rows:
+            d = r.get("date")
+            if d is None:
+                continue
+            ep = int((d.replace(tzinfo=None) - ist - datetime(1970, 1, 1)).total_seconds()) if d.tzinfo is None else int(d.timestamp())
+            out.append({"time": ep, "low": r["low"], "high": r["high"]})
+        return out
 
     def status(self):
         s = super().status()

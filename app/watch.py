@@ -54,7 +54,10 @@ def review(feed, hours: float = 24.0, now: datetime = None, candles=None) -> dic
     from .probe import is_probe
     now = now or datetime.utcnow()
     start = now - timedelta(hours=hours)
-    candles = candles or (lambda tok: feed.candles(tok, "1m"))
+    if candles is None:
+        # only the minutes of the window, nothing kept (see KiteFeed.minute_bars); a feed without it: its chart history
+        _mb = getattr(feed, "minute_bars", None)
+        candles = (lambda tok: _mb(tok, start, now)) if _mb else (lambda tok: feed.candles(tok, "1m"))
     db = SessionLocal()
     try:
         min_closes = _num(db, "watch_min_closes", 10)

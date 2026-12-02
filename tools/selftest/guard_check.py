@@ -72,6 +72,18 @@ ok("an order straight after the last one is refused with a plain message", r.sta
 time.sleep(1.1)
 r, _ = order(u, side="SELL")
 ok("one second later the next order goes through", r.status_code == 200, r.text[:200])
+# An order cannot be taken back by hanging up during the wait (3 Dec 2026): otherwise a user could send an order
+# every second and keep only those he still liked after 1.4 seconds, and the wait would protect nothing.
+import socket
+time.sleep(1.1)
+before = held()
+body_ = json.dumps({"token": T, "side": "BUY", "lots": 1, "order_type": "MARKET"}).encode()
+sk = socket.create_connection(("localhost", 8001))
+sk.sendall(b"POST /api/orders HTTP/1.1\r\nHost: localhost:8001\r\nContent-Type: application/json\r\nCookie: "
+           + "; ".join(f"{k.name}={k.value}" for k in u.cookies.jar).encode() + b"\r\nContent-Length: " + str(len(body_)).encode() + b"\r\n\r\n" + body_)
+time.sleep(0.5); sk.close()
+time.sleep(3.5)
+ok("an order whose sender hangs up during the wait is filled all the same (the wait cannot be used to pick orders)", held() == before + 1, f"{before} -> {held()}")
 
 # ---- late prices ----
 time.sleep(1.1)

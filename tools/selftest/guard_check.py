@@ -117,6 +117,27 @@ ok("new futures position refused when the buy/sell gap is wider than allowed", r
 time.sleep(1.1)
 r, _ = order(u, side="SELL")
 ok("...but reducing the position is allowed", r.status_code == 200 and held() == before - 1, r.text[:200])
+# ...and not through a stop-loss entry or a limit order either (3 Dec 2026): the rule is asked again when a resting order fills
+time.sleep(1.1)
+before = held(); sid = None; reached = False
+for _ in range(6):
+    lp = u.get(f"/api/instrument/{T}").json()["price"]["ltp"]
+    r = u.post("/api/orders", json={"token": T, "side": "BUY", "lots": 1, "order_type": "SL", "trigger_price": round((lp + 1.5) / 0.05) * 0.05})
+    if r.status_code == 200:
+        sid = r.json()["order"]["id"]; trg = r.json()["order"]["trigger_price"]; t0 = time.time()
+        while time.time() - t0 < 20 and not reached:
+            reached = u.get(f"/api/instrument/{T}").json()["price"]["ltp"] >= trg; time.sleep(0.2)
+        if reached:
+            break
+        u.delete(f"/api/orders/{sid}"); sid = None
+    time.sleep(1.1)
+time.sleep(2.0)
+st = next((o for o in u.get("/api/orders").json() if o["id"] == sid), {})
+ok("a stop-loss entry whose price is reached opens no futures position either while the gap is wider than allowed: it keeps waiting"
+   + ("" if reached else " (its price was not reached in six tries: not tested this run)"), not reached or (st.get("status") == "OPEN" and held() == before), json.dumps(st)[:300])
+if sid:
+    u.delete(f"/api/orders/{sid}")
+time.sleep(1.1)
 settings(own, fut_max_spread_pct=0.15, fut_max_trade_age_sec=2)
 own.post("/api/admin/test/stale", params={"token": T})
 time.sleep(4.5)

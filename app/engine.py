@@ -1114,6 +1114,15 @@ class Engine:
             return False       # minimum holding time: a stop-loss or target keeps waiting until the position may be closed
         if cur and (cur > 0) != (signed > 0) and abs(signed) <= abs(cur):
             return True
+        if ins is not None:
+            # The thin-futures rule (2 Dec 2026) was asked only when an order was placed, and never for a stop-loss
+            # entry: a BUY stop one step above the price, or a limit placed a moment earlier, opened a position in a
+            # contract that a market order was refused in (found 3 Dec 2026). An order that would open a futures
+            # position keeps waiting while its contract is too thin; exits never come this far.
+            try:
+                self.thin_futures_check(db, ins)
+            except EngineError:
+                return False
         lim = getattr(ins, "pos_limit", 0) or 0
         if lim and abs(cur + signed) > lim and abs(cur + signed) > abs(cur):
             # The exchange's position limit was checked when the order was placed, against the position of

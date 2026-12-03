@@ -998,7 +998,7 @@ class Engine:
             _left, _at = self.hold_left(db, user, token, _cur)
             if _left > 0:
                 raise EngineError(self.hold_text(_left, _at, self.guard_settings(db)["min_hold_sec"]))
-        if _opening and product == "MIS" and not forced and self.intraday_shut(ins):
+        if _opening and product == "MIS" and not forced and self.intraday_shut(ins, self._hold_need(db, user)):
             raise EngineError("Intraday orders are closed for today — intraday positions are squared off at this time. "
                               "Place the order as Overnight, or as Intraday in the next session")
         if _opening:
@@ -1356,7 +1356,7 @@ class Engine:
             return False       # minimum holding time: a stop-loss or target keeps waiting until the position may be closed
         if cur and (cur > 0) != (signed > 0) and abs(signed) <= abs(cur):
             return True
-        if (o.product or "NRML") == "MIS" and self.intraday_shut(ins):
+        if (o.product or "NRML") == "MIS" and self.intraday_shut(ins, self._hold_need(db, db.get(User, o.user_id))):
             o.status = "CANCELLED"; o.margin_blocked = 0.0
             o.reason = "Cancelled — intraday orders are closed for today"
             db.commit()
@@ -1747,18 +1747,29 @@ class Engine:
             sq = min(sq, _last - timedelta(minutes=SQUARE_OFF_MIN.get(ex, 10)))
         return sq
 
-    def intraday_shut(self, ins) -> bool:
+    def _hold_need(self, db: Session, user) -> float:
+        """The minimum holding time in seconds that applies to this user's positions right now (0 = none)."""
+        from .probe import is_probe
+        if user is None or is_probe(getattr(user, "username", "") or "") or not self.hold_started():
+            return 0.0
+        return float(self.guard_settings(db)["min_hold_sec"] or 0.0)
+
+    def intraday_shut(self, ins, early: float = 0.0) -> bool:
         """True from the intraday square-off time of this contract until its segment closes, where the square-off
         runs at all. A NEW intraday position opened then was closed again by the square-off within the minute,
         at the book price: no holding time, no slippage on the way out, and the user could time it to three
-        seconds (found 3 Dec 2026). Like a broker, no new intraday position is taken after that time."""
+        seconds (found 3 Dec 2026). Like a broker, no new intraday position is taken after that time.
+        early = the minimum holding time: the refusal begins that many seconds BEFORE the square-off time. An
+        intraday order filled three seconds before that time was still closed by the square-off 13 seconds after
+        it was opened, at the book price (found 4 Dec 2026): a position that cannot be held for the holding time
+        before the square-off takes it is not opened."""
         from .config import ENFORCE_MARKET_HOURS as _enf
         import os
         if ins is None or not (_enf or os.getenv("PT_SESSION_END") == "1"):
             return False
         n = ist_now()
         sq = self.intraday_cutoff(ins.exchange, ins.token, ins.expiry, n)
-        return sq is not None and n >= sq
+        return sq is not None and n >= sq - timedelta(seconds=max(0.0, early or 0.0))
 
     async def session_end_pass(self):
         """Exchange close-of-day rules, like a broker's RMS:

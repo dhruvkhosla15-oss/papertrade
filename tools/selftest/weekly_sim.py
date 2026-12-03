@@ -2334,6 +2334,19 @@ at(_xat(12, 16)); engine._consumed.clear(); run(engine.session_end_pass()); db.e
 ok("timing: Currency is unchanged: an intraday position in a currency future on its last day is not squared off at 12:15 pm (it is settled at 12:30 pm as before)",
    _xq("tmis", XC) == 1000, str(_xq("tmis", XC)))
 # Owner's decision of 4 Dec 2026 ("match Zerodha"): from 7 Dec intraday NSE / BSE F&O is squared off at 3:26 pm, every contract.
+# 4 Dec 2026 (released 5 Dec): with a holding time of 60 s the refusal begins 60 s before the square-off time (an intraday
+# position opened seconds before it was closed by the square-off at the book price); without one, nothing changes.
+from app.db import set_setting as _set9
+at(_xat(15, 24)); _set9(db, "min_hold_sec", "60"); db.commit()
+mk_user("tm2mis", 9_000_000)
+_a24 = trade("tm2mis", F_NIFTY, "BUY", 1, product="MIS")                  # 3:24 pm: two minutes to go, it can be held 60 s
+at(_xat(15, 25)); _q24 = _xq("tm2mis", F_NIFTY)
+trade("tm2mis", F_NIFTY, "BUY", 1, product="MIS", expect=False)           # 3:25 pm: it could not be held 60 s before 3:26 pm
+_q25 = _xq("tm2mis", F_NIFTY)
+_set9(db, "min_hold_sec", "0"); db.commit()
+ok("intraday: with a holding time of 60 s no new intraday position is taken in the last 60 s before the square-off time either (3:24 pm taken, 3:25 pm refused)",
+   _a24 is not None and _q24 == 75 and _q25 == 75, f"{_q24} {_q25}")
+trade("tm2mis", F_NIFTY, "SELL", 1, product="MIS")
 at(_xat(15, 25)); engine._consumed.clear(); run(engine.session_end_pass()); db.expire_all()
 _before = _xq("tmis", XF)
 trade("tmis", XSF, "BUY", 1, product="MIS")                              # 3:25 pm: intraday orders are still taken, in a stock contract ...

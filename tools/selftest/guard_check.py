@@ -117,6 +117,9 @@ r, _ = order(u)
 f1 = own.post("/api/admin/test/stale", params={"token": T, "late": 8}).json()["fetched"]
 ok("a streamed price that left the exchange 8 seconds ago is not filled on, although it has only just arrived: a fresh one is fetched first",
    r.status_code == 200 and r.json()["order"]["status"] == "FILLED" and f1 == f0 + 1, f"{r.text[:200]} fetched {f0}->{f1}")
+_ip = u.get(f"/api/instrument/{T}").json().get("price") or {}
+ok("the delay figure of a price is not sent to a user's browser (owner, 5 Dec): no 'lag', 'xts' or 'src' in the contract's price",
+   _ip.get("ltp") and not any(k in _ip for k in ("lag", "xts", "src")), str(sorted(_ip))[:200])
 settings(own, max_exchange_lag_sec=0)
 time.sleep(2.5)
 r, _ = order(u, side="SELL")

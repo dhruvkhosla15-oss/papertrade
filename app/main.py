@@ -474,6 +474,18 @@ def _emit(user_id: int, event: dict):
 engine.set_event_callback(_emit)
 
 
+_PRIVATE_TICK_KEYS = ("lag", "xts", "src")
+
+
+def _pub_tick(d: dict) -> dict:
+    """A price as it leaves the server (owner's decision, 5 Dec 2026): without the figures that say how late it
+    reached us or whether it was fetched fresh. They were on no screen, but a trader who read them in the
+    browser's data would know exactly when our prices are behind."""
+    if d and any(k in d for k in _PRIVATE_TICK_KEYS):
+        return {k: v for k, v in d.items() if k not in _PRIVATE_TICK_KEYS}
+    return d
+
+
 async def broadcaster():
     """Every 300ms push changed prices to each client (batching ticks)."""
     while True:
@@ -481,7 +493,7 @@ async def broadcaster():
         for c in list(clients):
             if c.dirty:
                 toks = list(c.dirty); c.dirty.clear()
-                payload = {"type": "ticks", "ticks": [feed.prices[t] for t in toks if t in feed.prices]}
+                payload = {"type": "ticks", "ticks": [_pub_tick(feed.prices[t]) for t in toks if t in feed.prices]}
                 try:
                     await c.ws.send_text(json.dumps(payload))
                 except Exception:
@@ -1198,7 +1210,7 @@ async def instrument(token: int, user: User = Depends(current_user)):
     if not i:
         raise HTTPException(404, "unknown instrument")
     await _ensure_price(token, uid=user.id)
-    return {**i.to_dict(), "price": feed.prices.get(token)}
+    return {**i.to_dict(), "price": _pub_tick(feed.prices.get(token))}
 
 
 # ---- trading --------------------------------------------------------------------------------
@@ -1607,7 +1619,7 @@ async def ws_endpoint(ws: WebSocket):
                 feed.subscribe(list(new))
                 c.tokens |= new
                 # immediate snapshot of what we already have
-                snap = [feed.prices[t] for t in toks if t in feed.prices]
+                snap = [_pub_tick(feed.prices[t]) for t in toks if t in feed.prices]
                 if snap:
                     await ws.send_text(json.dumps({"type": "ticks", "ticks": snap}))
             elif msg.get("type") == "unsubscribe":

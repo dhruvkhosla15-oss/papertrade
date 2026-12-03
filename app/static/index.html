@@ -1303,8 +1303,8 @@ boot();
   function hideAll(){bar.classList.add('hidden');if(row)row.classList.add('hidden');}
   if(standalone){hideAll();return;}
   function showIosHint(){$('#pwaMsg').innerHTML='On iPhone (Safari): tap the <b>Share</b> button (the square with an arrow pointing up) in the bar at the bottom — if you do not see it, tap <b>•••</b> first — then scroll down and choose <b>Add to Home Screen</b>.';$('#pwaGo').classList.add('hidden');}
-  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferred=e;if(!dismissed&&state.me)bar.classList.remove('hidden');});
-  async function install(){if(deferred){deferred.prompt();const r=await deferred.userChoice;deferred=null;if(r&&r.outcome==='accepted')hideAll();}else if(ios){showIosHint();bar.classList.remove('hidden');}else{$('#pwaMsg').textContent='Open this page in Chrome, then use the browser menu → "Add to Home screen".';bar.classList.remove('hidden');}}
+  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferred=e;$('#pwaGo').classList.remove('hidden');if(!dismissed&&state.me)bar.classList.remove('hidden');});
+  async function install(){if(deferred){deferred.prompt();const r=await deferred.userChoice;deferred=null;if(r&&r.outcome==='accepted')hideAll();}else if(ios){showIosHint();bar.classList.remove('hidden');}else{$('#pwaMsg').textContent='Open this page in Chrome, then use the browser menu → "Add to Home screen".';$('#pwaGo').classList.add('hidden');bar.classList.remove('hidden');}}   /* no install offer from this browser: the banner explains the way by hand; its own Install button could only repeat this sentence (a dead button, 4 Dec 2026), so it is hidden as in the iPhone hint */
   $('#pwaGo').onclick=install;if(row)$('#pwaRowGo').onclick=install;
   $('#pwaX').onclick=()=>{bar.classList.add('hidden');dismissed=true;try{localStorage.setItem('lfx_pwa_dismissed','1');}catch(e){}};
   window.addEventListener('appinstalled',hideAll);

@@ -2344,7 +2344,20 @@ _tm0 = _xq("tmis", XF)
 trade("tmis", XF, "BUY", 1, product="MIS", expect=False)                 # the expiring index contract: its intraday time (3:20 pm) has passed
 ok("intraday: no new intraday position in a contract once its intraday square-off time has passed", _xq("tmis", XF) == _tm0 == 0, f"{_tm0} -> {_xq('tmis', XF)}")
 trade("tmis", XSF, "BUY", 1, product="MIS")                              # a stock contract of the same day runs to 3:45 pm: intraday until 3:35 pm
-at(_xat(15, 34)); trade("tmis", F_NIFTY, "BUY", 1, product="MIS")        # a contract not expiring today: intraday until 3:35 pm
+# 4 Dec 2026: with a holding time of 60 s the refusal begins 60 s before the square-off time (an intraday position
+# opened 3 s before 3:35 pm was closed by the square-off 13 s later, at the book price); without one, nothing changes.
+from app.db import set_setting as _set9
+at(_xat(15, 33)); _set9(db, "min_hold_sec", "60"); db.commit()
+mk_user("tm2mis", 9_000_000)
+_a33 = trade("tm2mis", F_NIFTY, "BUY", 1, product="MIS")                  # 3:33 pm: two minutes to go, it can be held 60 s
+at(_xat(15, 34)); _q33 = _xq("tm2mis", F_NIFTY)
+trade("tm2mis", F_NIFTY, "BUY", 1, product="MIS", expect=False)           # 3:34 pm: it could not be held 60 s before 3:35 pm
+_q34 = _xq("tm2mis", F_NIFTY)
+_set9(db, "min_hold_sec", "0"); db.commit()
+ok("intraday: with a holding time of 60 s no new intraday position is taken in the last 60 s before the square-off time either (3:33 pm taken, 3:34 pm refused)",
+   _a33 is not None and _q33 == 75 and _q34 == 75, f"{_q33} {_q34}")
+trade("tm2mis", F_NIFTY, "SELL", 1, product="MIS")
+at(_xat(15, 34)); trade("tmis", F_NIFTY, "BUY", 1, product="MIS")        # a contract not expiring today: intraday until 3:35 pm (no holding time: as before)
 _lim = trade("tmis", F_NIFTY, "BUY", 1, order_type="LIMIT", limit_price=20000.0, product="MIS")      # a resting intraday buy far below the market
 at(_xat(15, 36))
 trade("tmis", F_NIFTY, "BUY", 1, product="MIS", expect=False)

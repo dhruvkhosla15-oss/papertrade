@@ -2038,6 +2038,27 @@ for _n in ("rest_a", "rest_b", "rest_c"):
     _ll = db.query(Ledger).filter_by(user_id=users[_n].id).order_by(Ledger.id.desc()).first()
     ok(f"stop on a thin book: {_n}'s coins equal the last ledger line", near(users[_n].balance, _ll.balance_after, 0.011), f"{users[_n].balance} vs {_ll.balance_after}")
 
+# 4 Dec 2026: the record of a part-filled exit. A stop (or target) that sold MORE THAN HALF of the position because
+# buyers were there for part only stood in the Order Book with the lots LEFT, not the lots sold ("48 lots filled"
+# after selling 125 of 173; the trade and the coins were right). On Currency, Crypto, Forex and Global only: on
+# NSE / BSE / MCX the Shadow Book's own record happened to write the order away first.
+engine._consumed.clear(); px(btc=90000)
+mk_user("rest_btc", 5_000_000)
+trade("rest_btc", F_BTC, "BUY", 7)
+_ob = trade("rest_btc", F_BTC, "SELL", 7, order_type="SL", trigger_price=89000.0, validity="GTT")
+engine._consumed.clear(); _thin(F_BTC, 88990.0, 88989.0, 5); _pend(F_BTC)
+_ob = db.get(Order, _ob.id) if _ob else None
+_tb = db.query(Trade).filter_by(user_id=users["rest_btc"].id, token=F_BTC, side="SELL").all()
+ok("part-filled exit (crypto): a stop that sold 5 of 7 lots is written down as 5 lots sold, as its trade is, and 2 lots keep their stop",
+   bool(_ob) and _ob.status == "FILLED" and len(_tb) == 1 and _tb[0].qty == 5 and _ob.qty == 5 and _ob.lots == 5 and _rq("rest_btc", F_BTC) == 2
+   and [o.qty for o in _resting("rest_btc", F_BTC)] == [2],
+   f"order {_ob.status if _ob else None} {_ob.qty if _ob else None} lots; trade {[t.qty for t in _tb]}; left {_rq('rest_btc', F_BTC)}; resting {[o.qty for o in _resting('rest_btc', F_BTC)]}")
+engine._consumed.clear(); px(btc=90000)
+for _o9 in _resting("rest_btc", F_BTC):
+    engine.cancel_order(db, users["rest_btc"], _o9.id)
+if _rq("rest_btc", F_BTC):
+    trade("rest_btc", F_BTC, "SELL", abs(_rq("rest_btc", F_BTC)))
+
 # ---- item 3: a hedged account is not judged while one of its contracts has no price of the new session yet ---------
 # (Before: long NIFTY and short BANKNIFTY on a morning that opened 5% lower had a NIFTY lot squared off because the
 # first NIFTY price came a few seconds before the first BANKNIFTY price, although it was never short of margin.)

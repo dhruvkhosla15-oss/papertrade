@@ -1897,6 +1897,14 @@ class Probe:
                    and (u.username not in own or u.master_id or u.is_admin or getattr(u, "is_sub", False))]
             self.ok("no account but this check's own two carries the check's name (such an account would be on no list and outside the trading rules)",
                     not odd, f"{len(odd)} account(s): " + ", ".join(odd[:6]))
+            # 4 Dec 2026: a deleted account's name is freed by adding "~deleted<its number>" to it. A LIVE account
+            # that carries such a name (a master could create one through the ordinary New user box; refused since
+            # then) holds the name another account needs when it is deleted: that delete ended in a server error.
+            import re as _re
+            forged = [u.username for u in db.query(User).all()
+                      if not getattr(u, "deleted_at", None) and _re.search(r"~deleted\d+$", u.username or "")]
+            self.ok("no live account carries the name mark of a deleted one (it would make another account impossible to delete)",
+                    not forged, f"{len(forged)} account(s): " + ", ".join(forged[:6]))
             # Weekly settlement: the finished weeks, the ledger and the carried positions must tell one story.
             from . import weekly as _wk
             from .db import WeekSettlement

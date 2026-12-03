@@ -276,6 +276,13 @@ def _name_free(uname: str):
     trading-access switches. A master could create one through the ordinary New user box and give it coins."""
     if uname.startswith(_PROBE):
         raise HTTPException(400, "This username is not available — choose another one")
+    # ...nor end with the mark a DELETED account's name is given ("name~deleted<its number>", see _delete_user).
+    # A master who created a user called "<somebody's login>~deleted<that account's number>" made that account
+    # impossible to delete, the owner's own users and another master's included: the delete ended in a server
+    # error, because the name it wanted to give the account was taken (found 4 Dec 2026).
+    import re
+    if re.search(r"~deleted\d+$", uname):
+        raise HTTPException(400, "This username is not available — choose another one")
 
 
 def _book_users(db, master: Optional[int] = None):

@@ -2133,7 +2133,13 @@ class Probe:
                     if _wd.STARTED and (time.time() - _wd.STARTED) > 30:             # the first backup round after a restart clears them
                         # the check of a backup left two side files beside each day's file, which the pruning never removed (4 Dec 2026)
                         _bd = M.config.DATA_DIR / "backups"
-                        _side = [x.name for x in _bd.glob("limefx-*.db-*") if x.name.endswith(".db-shm") or (x.name.endswith(".db-wal") and x.stat().st_size == 0)] if _bd.exists() else []
+                        _side = []
+                        for x in (_bd.glob("limefx-*.db-*") if _bd.exists() else []):
+                            try:
+                                if x.name.endswith(".db-shm") or (x.name.endswith(".db-wal") and x.stat().st_size == 0):
+                                    _side.append(x.name)
+                            except OSError:
+                                pass                  # removed by the backup round at this very moment
                         self.ok("the backups folder holds the backups only (no side files left beside them by the check)", not _side, f"{len(_side)} side files beside {bk['kept']} backups: {', '.join(sorted(_side)[:4])}")
                     dm = h.get("domain") or {}
                     self.ok("the domain name is not about to run out (more than 7 days left)", dm.get("days_left", 999) > 7, f"limefx.in runs out on {dm.get('expires')}, {dm.get('days_left')} days left: renew it at GoDaddy")

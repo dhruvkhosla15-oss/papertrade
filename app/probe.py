@@ -920,6 +920,50 @@ class Probe:
             await self._set_balance(ub.id, 1_000_000.0)
             await cb.aclose()
 
+    async def _flip_exits(self, label, ins, ub):
+        """An order bigger than the position (a flip) must take the old position's stop-loss with it. Left
+        resting, the stop later sold its full size in the direction of the NEW position (long 10 with a stop and
+        a target for 10, 15 sold: short 5, then 15, then 25 lots short; found 2 Dec 2026, on the real site since
+        3 Dec 2026 with a check in the simulation only, for one market). On the test account only: buy 2 lots,
+        rest a stop-loss for 2 far below the market, sell 3: the account is 1 lot short, as asked, and the stop
+        must be gone. Everything is cancelled and closed again."""
+        self.area = label
+        if not self._feed_up(ins) or not self.engine.tradable_now(ins):
+            return
+        T = ins.token
+        bid, ask, ltp = self._quote(T)
+        if not (bid and ask and ltp):
+            return
+        band = float(ins.price_band_pct or 0)
+        name = "an order bigger than the position (a flip) cancels the old position's stop-loss (it cannot sell again later)"
+        cb = self._client(ub)
+        try:
+            await self._flatten(cb); await self._set_balance(ub.id, 5_000_000.0)
+            st, o, d = await self._order(cb, token=T, side="BUY", lots=2)
+            if not (st == 200 and o.get("status") == "FILLED" and o.get("lots") == 2):
+                self.note("flip with a resting stop not tested", f"could not open a 2-lot test position ({d or o.get('reason', '')})"[:150]); return
+            bid = self._quote(T)[0] or bid
+            trig = bid * (0.8 if not band else 1 - band / 100 * 0.9)
+            st, sl, d = await self._order(cb, token=T, side="SELL", lots=2, order_type="SL", trigger_price=round(trig, 6))
+            if not (st == 200 and sl.get("status") == "OPEN"):
+                self.note("flip with a resting stop not tested", f"the stop-loss did not rest ({d or sl.get('reason', '')})"[:150]); return
+            st, o2, d = await self._order(cb, token=T, side="SELL", lots=3)
+            if st == 200 and o2.get("status") == "OPEN":
+                o2 = await self._wait_order(cb, o2["id"]) or o2
+            now = next((x for x in (await self._orders(cb)) or [] if x["id"] == sl["id"]), None)
+            held = sum(p["qty"] for p in (await self._positions(cb)) or [] if p["token"] == T)
+            if not (st == 200 and o2.get("status") == "FILLED" and o2.get("lots") == 3) or now is None or abs(held + ins.lot_size) > 1e-9:
+                # refused (a thin future takes no new position), filled in part, or the stop was reached meanwhile
+                self.note("flip with a resting stop inconclusive", f"the 3-lot sale did not flip the position ({d or o2.get('reason', '') or o2.get('status', '')})"[:150]); return
+            self.ok(name, now["status"] != "OPEN", f"1 lot short after the flip, the old stop for 2 lots is still waiting")
+        finally:
+            try:
+                await self._flatten(cb)
+            except Exception:
+                pass
+            await self._set_balance(ub.id, 1_000_000.0)
+            await cb.aclose()
+
     async def _stream_flood(self, ub):
         """Orders on many contracts nobody is watching. Every such order makes the site stream the contract
         (it needs a live price), even when the order is nonsense and is refused. Without a limit one account
@@ -2396,6 +2440,7 @@ class Probe:
                     await self._frozen(label, ins, ua)
                     await self._resting_rules(label, ins, ub)
                     await self._follow_down(label, ins, ub)
+                    await self._flip_exits(label, ins, ub)
                     await self._after_reconnect(label, ins, ua)
                     await self._offline(label, ins, ua)
                     await self._session_open(label, ins, ua)

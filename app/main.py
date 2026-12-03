@@ -1029,7 +1029,7 @@ async def candles(token: int, interval: str = "5m", user: User = Depends(current
     ins = feed.instruments.get(token)
     if not ins or ins.segment == "INDICES":
         raise HTTPException(404, "charts are available for options and futures only")
-    data = await asyncio.get_event_loop().run_in_executor(None, feed.candles, token, interval)
+    data = await asyncio.get_event_loop().run_in_executor(_chart_pool, feed.candles, token, interval)
     return {"interval": interval, "candles": data}
 
 
@@ -1263,6 +1263,9 @@ _last_order_at: dict = {}
 # a master's New user and the owner's own pages waited 18 seconds each.
 from concurrent.futures import ThreadPoolExecutor as _ThreadPool
 _fresh_pool = _ThreadPool(max_workers=16, thread_name_prefix="fresh-price")
+# ...and so have the charts, which ask the same broker for their history: one user opening charts (eight at a time)
+# while the broker did not answer took the shared workers the same way (a master's New user 5 s, found 4 Dec 2026).
+_chart_pool = _ThreadPool(max_workers=8, thread_name_prefix="chart")
 
 
 async def _order_guard(db, user: User, token: int):

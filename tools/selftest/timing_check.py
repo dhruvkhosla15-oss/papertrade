@@ -93,9 +93,10 @@ _broken[0] = False
 _after = f.refresh_quote(11)
 _main = (pathlib.Path(__file__).resolve().parents[2] / "app" / "main.py").read_text()
 ok("fresh price with the broker not answering: six waiting orders are all told at once when the first request fails (not six time-outs in a row), "
-   "the next order gets its price when the broker is back, and the order door keeps this work off the shared workers",
+   "the next order gets its price when the broker is back, and the order door and the charts keep this work off the shared workers",
    len(_got) == 6 and all(v is None for v in _got.values()) and _took < 2.5 and len(_calls) - 1 <= 2 and bool(_after) and _after[0]["ltp"] == 100.0
-   and "run_in_executor(_fresh_pool, feed.refresh_quote, token)" in _main and "run_in_executor(None, feed.refresh_quote" not in _main,
+   and "run_in_executor(_fresh_pool, feed.refresh_quote, token)" in _main and "run_in_executor(None, feed.refresh_quote" not in _main
+   and "run_in_executor(_chart_pool, feed.candles, token, interval)" in _main and "run_in_executor(None, feed.candles" not in _main,
    f"{len(_got)} answered in {_took:.1f} s with {len(_calls) - 1} broker requests; afterwards {_after}")
 print(f"\nTIMING {sum(res)} passed, {len(res) - sum(res)} failed")
 sys.exit(0 if all(res) else 1)

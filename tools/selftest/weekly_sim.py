@@ -1531,8 +1531,24 @@ try:
     # pruning: fourteen kept, always the newest ones
     for _i in range(1, 21):
         _bk_keep[0](_bk_dir / f"limefx-2026-10-{_i:02d}.db")
+    (_bk_dir / "limefx-2026-10-09.db-shm").write_bytes(b"x" * 64); (_bk_dir / "limefx-2026-10-09.db-wal").write_bytes(b"")
+    (_bk_dir / "limefx-2026-10-10.db-wal").write_bytes(b"not empty")
     _f, _c = _bk_round()
     _left = sorted(x.name for x in _bk_dir.glob("limefx-*.db"))
+    # 4 Dec 2026: the check of a backup left two side files beside it every day, and nothing pruned them
+    _side = sorted(x.name for x in _bk_dir.glob("limefx-*.db-*"))
+    ok("backup: the check leaves no side file beside a backup, old ones are cleared, a journal that holds something is left alone",
+       _c.get("ok") is True and _side == ["limefx-2026-10-10.db-wal"], str(_side))
+    (_bk_dir / "limefx-2026-10-10.db-wal").unlink(missing_ok=True)
+    # 3 and 4 Dec 2026: names a new account may not take (the daily check's own prefix; the mark of a deleted account)
+    def _refused(_n):
+        try:
+            M._name_free(_n); return False
+        except Exception:
+            return True
+    ok("new account: a name with the daily check's prefix or ending in the mark of a deleted account is refused, ordinary names are not",
+       _refused("zz-probe-x1") and _refused("victim~deleted3") and _refused("a~deleted12345") and not _refused("ravi")
+       and not _refused("a~deleted") and not _refused("x~deleted7b"))
     ok("backup: old backups are pruned to fourteen, the newest always kept", len(_left) == 14 and _left[-1] == _today.name and _left[0] == "limefx-2026-10-08.db", str(_left))
 finally:
     M._backup_to, M._tg_ready, M._tg_state, M._tg_send, _PB._telegram = _bk_keep[:5]

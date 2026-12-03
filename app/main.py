@@ -2551,7 +2551,10 @@ async def backup_loop():
                     old.unlink(missing_ok=True)
                 for side in _backup_side_files(d):
                     # left beside each day's backup by its check until 4 Dec 2026 and never pruned: they hold nothing
-                    side.unlink(missing_ok=True)
+                    try:
+                        side.unlink(missing_ok=True)
+                    except OSError:
+                        pass          # a file that cannot be removed never holds up the off-server copy below
                 if _tg_ready() and today.exists() and _tg_state().get("sent") != today.name:
                     await asyncio.get_event_loop().run_in_executor(None, _tg_send, today)
         except Exception:

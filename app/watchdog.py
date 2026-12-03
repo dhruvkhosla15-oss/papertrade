@@ -170,7 +170,10 @@ def check_backup(path: Path, live_db: Path) -> dict:
         out["why"] = "the backup file is missing"; return out
     try:
         out["kb"] = path.stat().st_size // 1024
-        c = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30)
+        # immutable: the backup is read as the plain file it is. Opened the ordinary read-only way, SQLite left two
+        # side files beside every day's backup (limefx-<day>.db-shm and -wal) that the 14-day pruning never
+        # removed (found 4 Dec 2026). What is checked is exactly the file that is kept and sent off-server.
+        c = sqlite3.connect(f"file:{path}?mode=ro&immutable=1", uri=True, timeout=30)
         try:
             if c.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                 out["why"] = "the backup file is damaged"; return out

@@ -2479,6 +2479,19 @@ def _backup_to(dest: Path):
         src.close()
 
 
+def _backup_side_files(d: Path) -> list:
+    """SQLite's side files beside a daily backup (limefx-<day>.db-shm, and an empty limefx-<day>.db-wal). The backup
+    itself is the .db file alone; a -wal that is not empty is left where it is (it should never exist)."""
+    out = []
+    try:
+        for x in d.glob("limefx-*.db-*"):
+            if x.name.endswith(".db-shm") or (x.name.endswith(".db-wal") and x.stat().st_size == 0):
+                out.append(x)
+    except OSError:
+        pass
+    return out
+
+
 async def backup_loop():
     """One snapshot per day kept beside the database for 14 days — protects against a bad deploy or a
     corrupted file. (Off-server copies: use the Download backup button on the master panel.)"""
@@ -2513,6 +2526,9 @@ async def backup_loop():
                         today.rename(today.with_suffix(".bad"))
                 for old in sorted(d.glob("limefx-*.db"))[:-14]:
                     old.unlink(missing_ok=True)
+                for side in _backup_side_files(d):
+                    # left beside each day's backup by its check until 4 Dec 2026 and never pruned: they hold nothing
+                    side.unlink(missing_ok=True)
                 if _tg_ready() and today.exists() and _tg_state().get("sent") != today.name:
                     await asyncio.get_event_loop().run_in_executor(None, _tg_send, today)
         except Exception:

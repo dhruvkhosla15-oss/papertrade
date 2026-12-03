@@ -2130,6 +2130,11 @@ class Probe:
                         self.ok("a backup from the last two days exists", bool(bk["latest"]) and bk["latest"] >= f"limefx-{(_ist() - timedelta(days=1)).date().isoformat()}.db", str(bk["latest"]))
                     if chk:
                         self.ok("the latest backup was opened and is complete", bool(chk.get("ok")), chk.get("why") or f"{chk.get('file')}: {chk.get('users')} accounts, {chk.get('ledger')} ledger lines")
+                    if _wd.STARTED and (time.time() - _wd.STARTED) > 60:             # the first backup round after a restart clears them
+                        # the check of a backup left two side files beside each day's file, which the pruning never removed (4 Dec 2026)
+                        _bd = M.config.DATA_DIR / "backups"
+                        _side = [x.name for x in _bd.glob("limefx-*.db-*") if x.name.endswith(".db-shm") or (x.name.endswith(".db-wal") and x.stat().st_size == 0)] if _bd.exists() else []
+                        self.ok("the backups folder holds the backups only (no side files left beside them by the check)", not _side, f"{len(_side)} side files beside {bk['kept']} backups: {', '.join(sorted(_side)[:4])}")
                     dm = h.get("domain") or {}
                     self.ok("the domain name is not about to run out (more than 7 days left)", dm.get("days_left", 999) > 7, f"limefx.in runs out on {dm.get('expires')}, {dm.get('days_left')} days left: renew it at GoDaddy")
                     self.note("technical health", f"up {h['uptime']} · database {h.get('db_mb')} MB · disk {dk.get('free_mb')} MB free · errors today {h['errors_day']} · backups kept {bk['kept']} · off-server copy {'on, last ' + str(bk.get('offsite_last')) if bk['offsite_on'] else 'OFF'}")

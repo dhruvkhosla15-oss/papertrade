@@ -4210,9 +4210,20 @@ def _feed_public():
     visitors without a login (19 Nov 2026). The screens never showed it."""
     s = _feed_status()
     out = {"connected": bool(s.get("connected")), "paused": bool(s.get("paused"))}
-    for k in ("crypto", "forex"):
+    for k, src in (("crypto", crypto), ("forex", forex)):
         if isinstance(s.get(k), dict):
-            out[k] = {"connected": s[k].get("connected"), "paused": s[k].get("paused"), "usdinr": s[k].get("usdinr")}
+            up = s[k].get("connected")
+            # A feed that is connected but has gone silent (nothing arriving for 8 s) is as good as down: every
+            # order on it is refused "prices are offline — trading is paused" and the automatic closes wait. The
+            # screen was still told "connected": no "Price feed down" bar, the market's chip as on a normal day,
+            # prices standing still, and the user learned of it only from the refusal (found 4 Dec 2026). The user
+            # app is told what is true for the user: prices are not arriving. The owner's own status is unchanged.
+            try:
+                if up and src is not None and src.quiet():
+                    up = False
+            except Exception:
+                pass
+            out[k] = {"connected": up, "paused": s[k].get("paused"), "usdinr": s[k].get("usdinr")}
     return out
 
 

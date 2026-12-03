@@ -2567,6 +2567,29 @@ for _mn in ("mc_none", "mc_part", "mc_deep"):
     _ll = db.query(Ledger).filter_by(user_id=_mu.id).order_by(Ledger.id.desc()).first()
     ok(f"margin call ({_mn}): coins equal the last ledger line", near(_mu.balance, _ll.balance_after, 0.011), f"{_mu.balance} vs {_ll.balance_after}")
 
+# ---- 4 Dec 2026: what the user's app is told while a crypto / forex feed is connected but SILENT -------------------
+# Nothing arriving for 8 s: every order on that market is refused ("prices are offline - trading is paused") and the
+# automatic closes wait, but the app was still told "connected": no "Price feed down" bar, the chip as on a normal
+# day, prices standing still. The app is now told that prices are not arriving; the owner's own status is unchanged.
+if True:
+    _fq = PriceFeed(); _cq = DeltaCrypto(_fq); _xq = CTraderForex(_fq)
+    _was_q = (M.crypto, M.forex)
+    try:
+        M.crypto, M.forex = _cq, _xq
+        _cq.connected = _xq.connected = True; _cq._last_msg = _xq._last_px = time.time()
+        _pub_live = M._feed_public()
+        _cq._last_msg = _xq._last_px = time.time() - 60
+        _pub_quiet = M._feed_public(); _own_quiet = M._feed_status()
+        _cq.connected = _xq.connected = False
+        _pub_down = M._feed_public()
+    finally:
+        M.crypto, M.forex = _was_q
+    ok("feed delivering: the user's app is told crypto and forex are connected", _pub_live["crypto"]["connected"] is True and _pub_live["forex"]["connected"] is True, str(_pub_live))
+    ok("feed connected but silent (orders are refused as offline): the user's app is told prices are not arriving, so the 'Price feed down' bar shows",
+       _pub_quiet["crypto"]["connected"] is False and _pub_quiet["forex"]["connected"] is False, str(_pub_quiet))
+    ok("...the owner's own status still says connected (his alarms and Reconnect buttons go by it), and a feed that is down reads down as before",
+       _own_quiet["crypto"]["connected"] is True and _own_quiet["forex"]["connected"] is True and _pub_down["crypto"]["connected"] is False and _pub_down["forex"]["connected"] is False, str(_own_quiet)[:200])
+
 if __name__ == "__main__":
     print(f"\nWEEKLY SIMULATION: {checks['pass']} passed, {checks['fail']} failed")
     sys.exit(1 if checks["fail"] else 0)

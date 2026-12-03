@@ -1956,7 +1956,36 @@ class Probe:
                         "; ".join(exp_bad[:6]) or f"{exp_n} settlement(s) looked at")
             except Exception as e:
                 self.note("expiry commission against the ledger could not be read", f"{type(e).__name__}: {e}"[:160])
-            nopx = sorted({p.symbol for p in db.query(Position).filter_by(is_closed=False).all() if p.qty and _wk.close_price(self.engine, p) is None})
+            # Commission and charges once and only once (checked on real data since 4 Dec 2026). Whatever a trade is
+            # charged (its commission and, when the system squared the position off, the auto square-off charge) is
+            # written on the trade and taken from the coins by "Commission" lines of the ledger. Per account the two
+            # must be the same amount over the last 10 days: a charge taken twice, a charge on the trade that never
+            # left the coins, or a ledger line without its trade shows here. Read only. A trade and its lines are
+            # written in the same instant; so that the edge of the ten days can never fall between them, an account
+            # that differs is looked at again from one and from two hours earlier and fails only if it differs each time.
+            try:
+                from .db import Trade as _Tr2
+                cm_bad = []; cm_n = 0
+                for u in users:
+                    diffs = []
+                    for back in (0, 1, 2):
+                        _s = datetime.utcnow() - _tdw(days=10, hours=back)
+                        tsum = 0.0; tn = 0
+                        for (c_,) in db.query(_Tr2.commission).filter(_Tr2.user_id == u.id, _Tr2.created_at > _s).all():
+                            tsum += c_ or 0.0; tn += 1
+                        lsum = -sum(a_ or 0.0 for (a_,) in db.query(Ledger.amount).filter(Ledger.user_id == u.id, Ledger.kind == "COMMISSION", Ledger.created_at > _s).all())
+                        if back == 0:
+                            cm_n += tn
+                        if abs(tsum - lsum) <= 0.011 * max(1, tn):
+                            diffs = []; break
+                        diffs.append(f"{u.username}: {tn} trade(s) charged {tsum:,.2f}, the ledger took {lsum:,.2f}")
+                    if diffs:
+                        cm_bad.append(diffs[0])
+                self.ok("commission and charges of the last 10 days: what the trades were charged is what the ledger took, on every account", not cm_bad,
+                        "; ".join(cm_bad[:6]) or f"{cm_n} trade(s) looked at")
+            except Exception as e:
+                self.note("commission against the ledger could not be read", f"{type(e).__name__}: {e}"[:160])
+            nopx =sorted({p.symbol for p in db.query(Position).filter_by(is_closed=False).all() if p.qty and _wk.close_price(self.engine, p) is None})
             self.ok("every open position has a price the weekly cut-off can value it at", not nopx, ", ".join(nopx[:8]))
             over = []
             for p in db.query(Position).filter_by(is_closed=False).all():

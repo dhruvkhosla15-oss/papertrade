@@ -1256,6 +1256,13 @@ def _temp_stream(uid: int, token: int) -> bool:
 # The figures are on the owner's Settings page (engine.GUARD has the defaults).
 # The daily safety check's own test accounts are left out of 1 and 3 (it times its orders to the second).
 _last_order_at: dict = {}
+# The fresh-price fetch has workers of its own (4 Dec 2026). It used the few shared ones (six on a small server)
+# that also draw the charts, work out a new user's password, fetch the 3:00-3:30 pm average for the expiry
+# settlement, write the backups and send the owner's alarms. With the broker not answering, each waiting order
+# held one for many seconds: one user pressing Buy once a second on a late contract took them all, and a chart,
+# a master's New user and the owner's own pages waited 18 seconds each.
+from concurrent.futures import ThreadPoolExecutor as _ThreadPool
+_fresh_pool = _ThreadPool(max_workers=16, thread_name_prefix="fresh-price")
 
 
 async def _order_guard(db, user: User, token: int):
@@ -1281,7 +1288,7 @@ async def _order_guard(db, user: User, token: int):
     if age is None or age <= fresh_s:
         return          # no price at all yet: the order waits for its first one below
     try:
-        got = await asyncio.get_event_loop().run_in_executor(None, feed.refresh_quote, token)
+        got = await asyncio.get_event_loop().run_in_executor(_fresh_pool, feed.refresh_quote, token)
     except Exception:
         log.exception("fresh price fetch failed")
         got = None

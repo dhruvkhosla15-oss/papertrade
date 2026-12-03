@@ -67,5 +67,35 @@ f.token_valid_today = lambda: False
 ok("no broker login today: no average (the contract then waits)", f.expiry_average(2, DAY) is None)
 f.token_valid_today = lambda: True
 ok("a contract the feed does not know: no average", f.expiry_average(99, DAY) is None)
+# The fresh price an order waits for (order guard, 2 Dec 2026), with the broker not answering (4 Dec 2026): six orders
+# on six late contracts wait together; the broker's time-out is 0.6 s here (7 s in the real library). Every one of
+# them must be told "try again" when the first request has failed, not ask the broker again one after the other
+# (six time-outs in a row: the last order waited 62 s on the private copy), and the next order after that must get
+# its price as soon as the broker answers again. The order door must also give this work its own workers.
+import threading, time as _time
+f.instruments.update({t: Instrument(t, f"FUT{t}", "T", "NFO", "NFO-FUT", "FUT", "2026-12-29", 0, 10, 0.05) for t in range(11, 17)})
+_calls, _broken = [], [True]
+
+
+def _quote(keys):
+    _calls.append(list(keys))
+    if _broken[0]:
+        _time.sleep(0.6); raise TimeoutError("the broker did not answer")
+    return {k: {"last_price": 100.0, "depth": {"buy": [{"price": 99.95, "quantity": 10, "orders": 1}], "sell": [{"price": 100.05, "quantity": 10, "orders": 1}]}} for k in keys}
+
+
+f.kite = types.SimpleNamespace(quote=_quote)
+_got, _t0 = {}, _time.time()
+_ths = [threading.Thread(target=lambda t=t: _got.update({t: f.refresh_quote(t)})) for t in range(11, 17)]
+[t.start() for t in _ths]; [t.join(30) for t in _ths]
+_took = _time.time() - _t0
+_broken[0] = False
+_after = f.refresh_quote(11)
+_main = (pathlib.Path(__file__).resolve().parents[2] / "app" / "main.py").read_text()
+ok("fresh price with the broker not answering: six waiting orders are all told at once when the first request fails (not six time-outs in a row), "
+   "the next order gets its price when the broker is back, and the order door keeps this work off the shared workers",
+   len(_got) == 6 and all(v is None for v in _got.values()) and _took < 2.5 and len(_calls) - 1 <= 2 and bool(_after) and _after[0]["ltp"] == 100.0
+   and "run_in_executor(_fresh_pool, feed.refresh_quote, token)" in _main and "run_in_executor(None, feed.refresh_quote" not in _main,
+   f"{len(_got)} answered in {_took:.1f} s with {len(_calls) - 1} broker requests; afterwards {_after}")
 print(f"\nTIMING {sum(res)} passed, {len(res) - sum(res)} failed")
 sys.exit(0 if all(res) else 1)

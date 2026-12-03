@@ -292,6 +292,7 @@ class KiteFeed(PriceFeed):
     _rq_last = 0.0
     _rq_pending: set = set()           # contracts somebody is waiting for
     _rq_done: dict = {}                # token -> (time fetched, parsed price)
+    _rq_failed = 0.0                   # when the broker last gave no answer to such a request
 
     def refresh_quote(self, token: int):
         """A fresh snapshot of one contract (price and order book) straight from the broker, for an order whose
@@ -311,6 +312,14 @@ class KiteFeed(PriceFeed):
                 if got and got[0] >= asked:          # the request before ours already carried this contract
                     KiteFeed._rq_pending.discard(token)
                     return [got[1]]
+                if KiteFeed._rq_failed >= asked:
+                    # The request that ran while this order waited got no answer from the broker. The order is
+                    # told "try again" now, as the first one was. Before, every waiting order then asked the
+                    # broker again, one after the other, each for up to the broker's 7-second time-out: with
+                    # the broker not answering, one user pressing Buy once a second on a late contract kept
+                    # another user's order waiting 62 seconds for its refusal (found 4 Dec 2026).
+                    KiteFeed._rq_pending.discard(token)
+                    return None
             wait = KiteFeed._rq_last + 1.05 - time.time()
             if wait > 0:
                 time.sleep(min(wait, 1.05))
@@ -325,6 +334,7 @@ class KiteFeed(PriceFeed):
                 res = self.kite.quote(list(keys)) or {}
             except Exception as e:
                 log.warning("fresh quote failed %s: %s", ins.symbol, e)
+                KiteFeed._rq_failed = time.time()
                 return None
             now = time.time()
             mine = None

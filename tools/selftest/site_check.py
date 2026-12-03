@@ -684,6 +684,66 @@ def ui_block_3dec(br, actx, uctx, ok):
     ctx.close()
 
 
+def ui_block_4dec(br, actx, uctx, ok):
+    """UI / user experience officer, 4 Dec 2026, all on a 360-wide phone. (1) Order ticket: the market depth was wider
+    than its box for NIFTY, for Crypto in rupees, for Forex and Global: the Offer quantity was cut off at the right
+    edge (400 read as "4", the total 5000 as "50"). (2) My Profile > P&L: an amount broke between its minus and its
+    figure at the end of a line ("Worst -" / "₹535", "Commission -" / "₹2,642"). (3) With no install offer from the
+    browser, "Install" showed a banner that explains the way by hand and still carried an Install button that
+    could only repeat that sentence."""
+    A = actx.request
+    def until(page, js, ms=12000):
+        try:
+            page.wait_for_function(js if js.lstrip().startswith(("(", "async")) else "() => (" + js + ")", timeout=ms); return True
+        except Exception:
+            return False
+    try:
+        toks = []
+        for q, pred in (("BTCUSD", lambda x: x.get("symbol") == "BTCUSD"), ("NIFTY", lambda x: x.get("instrument_type") == "FUT" and x.get("name") == "NIFTY"),
+                        ("EURUSD", lambda x: x.get("symbol") == "EURUSD"), ("US500", lambda x: x.get("symbol") == "US500")):
+            f = next((x for x in A.get(f"{B}/api/search?q={q}").json() if pred(x)), None)
+            if f:
+                toks.append((q, f["token"]))
+        seen, bad = [], []
+        for w in (360, 375):
+            ctx = br.new_context(viewport={"width": w, "height": 780}); ctx.add_cookies(uctx.cookies()); page = ctx.new_page()
+            page.goto(f"{B}/"); page.wait_for_timeout(4000)      # (a first visit reloads itself once when its saved copy is ready)
+            until(page, "typeof state !== 'undefined' && !!state.me", 15000)
+            page.evaluate("() => { try { if (typeof setCcy === 'function') setCcy('INR'); } catch (e) {} }")
+            for q, tok in toks:
+                page.evaluate("async (t) => { const i = await api('/instrument/' + t); closeSheet(); openSheet(i, 'BUY'); }", tok)
+                if not until(page, "!!state.sel && document.querySelectorAll('#depthBody tr').length === 5 && /\\d/.test(document.querySelector('#dTsq').textContent) && /\\d/.test(document.querySelector('#depthBody tr td:last-child').textContent)", 9000):
+                    continue                              # no book just now (a Global contract in its daily break)
+                m = page.evaluate("""() => { const d = document.querySelector('#depth'), r = d.getBoundingClientRect();
+                    const out = [...d.querySelectorAll('td,th')].filter(x => x.getBoundingClientRect().right > r.right + 1 || x.getBoundingClientRect().left < r.left - 1).length;
+                    return [out, d.scrollWidth - d.clientWidth, Math.round(r.right), innerWidth]; }""")
+                seen.append(f"{w} {q}")
+                if m[0] or m[1] > 1 or m[2] > m[3]:
+                    bad.append(f"{w} {q}: {m[0]} cells outside the box, {m[1]} px to scroll")
+            if w == 360:
+                # (2) the P&L lines keep each amount whole
+                page.evaluate("() => { closeSheet(); showTab('account'); setPf('pnl'); }")
+                until(page, "document.querySelectorAll('#wkList span').length > 0 && document.querySelector('#perfMeta').textContent.includes('Closed Trades')", 12000)
+                amt = page.evaluate("""() => { const sp = [...document.querySelectorAll('#perfMeta span, #wkList .small.mut span')];
+                    return {n: sp.length, meta: document.querySelectorAll('#perfMeta span').length, wk: document.querySelectorAll('#wkList .small.mut span').length,
+                            split: sp.filter(x => x.getClientRects().length !== 1 || getComputedStyle(x).whiteSpace !== 'nowrap').length,
+                            text: document.querySelector('#perfMeta').textContent}; }""")
+                # (3) Install with no offer from the browser
+                page.evaluate("() => { setPf('acct'); }")
+                inst = page.evaluate("""() => { const row = document.querySelector('#pwaRowGo'); if (!row || !row.getClientRects().length) return 'no row';
+                    row.click(); const shown = e => !!e && !e.classList.contains('hidden') && e.getClientRects().length > 0;
+                    const bar = document.querySelector('#pwa'), go = document.querySelector('#pwaGo'), msg = document.querySelector('#pwaMsg').textContent;
+                    if (!shown(bar)) return 'offer';          /* the browser offered its own install prompt: nothing to judge */
+                    const r = msg.includes('browser menu') ? (shown(go) ? 'DEAD BUTTON' : 'ok') : 'offer'; document.querySelector('#pwaX').click(); return r + (shown(bar) ? ' NOT CLOSED' : ''); }""")
+            ctx.close()
+        ok("User order ticket on a 360 / 375 wide phone: every figure of the market depth is inside its box (NIFTY, Crypto in rupees, Forex, Global; the Offer quantity was cut off)",
+           len(seen) >= 4 and any("BTCUSD" in x for x in seen) and not bad, bad or seen)
+        ok("User, My Profile on a 360 wide phone: no amount of the P&L lines can break between its sign and its figure; with no install offer from the browser the banner carries no dead Install button and ✕ closes it",
+           amt["meta"] == 2 and amt["wk"] >= 3 and amt["split"] == 0 and inst in ("ok", "offer", "no row"), f"{amt}; install: {inst}")
+    except Exception as e:
+        ok("UI block 4 Dec (360 wide phone) ran to its end", False, repr(e)[:300])
+
+
 def main():
     with sync_playwright() as pw:
         br = pw.chromium.launch()
@@ -1493,6 +1553,7 @@ def main():
         ui_block_26nov(br, actx, uctx, ok, near)   # UI / user experience officer's block, 26 Nov 2026 (above main)
         ui_block_2dec(br, actx, uctx, ok)          # UI / user experience officer's block, 2 Dec 2026 (above main)
         ui_block_3dec(br, actx, uctx, ok)          # UI / user experience officer's block, 3 Dec 2026 (above main)
+        ui_block_4dec(br, actx, uctx, ok)          # UI / user experience officer's block, 4 Dec 2026 (above main)
 
         tech_block(br, actx, ok)                          # Technology officer's block, 25 Nov 2026 (above main)
 

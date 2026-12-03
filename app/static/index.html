@@ -100,6 +100,7 @@ td:first-child,th:first-child{text-align:left}
 .chain .itm{background:var(--itm)}
 .chain td.illq{opacity:.35}
 .depth{width:100%;font-size:12px}.depth th{font-weight:500;color:var(--mut);padding:2px 4px;border:0}.depth td{padding:3px 4px;border:0}.depth td.b{color:#60a5fa}.depth td.a{color:#f87171}
+@media(max-width:400px){.depth{font-size:11px}.depth th,.depth td{padding-left:2px;padding-right:2px}.depth td.a{padding-left:8px!important}#depth{overflow-x:auto}}   /* 360-wide phone: the Offer quantity of the market depth was cut off at the right edge of the order ticket (400 read as "4", the total 5000 as "50") for NIFTY, Crypto in rupees, Forex and Global; found 4 Dec 2026. A longer number still scrolls sideways instead of being cut */
 .chain .atm td.strike{color:#fbbf24}
 /* light theme (2 Dec 2026): the at-the-money strike, the market-depth prices and the "Not activated" heading kept their dark-theme colours and were too pale to read on a light background */
 :root[data-theme="light"] .chain .atm td.strike{color:#b45309}:root[data-theme="light"] .depth td.b{color:#1d4ed8}:root[data-theme="light"] .depth td.a{color:#dc2626}.warnT{color:#fbbf24}:root[data-theme="light"] .warnT{color:#b45309}:root[data-theme="light"] #oLock{color:#92400e!important}
@@ -561,6 +562,7 @@ async function api(path,opts={}){
   if(!r.ok) throw new Error(j.detail||r.statusText);
   return j;
 }
+function nbr(t){return '<span style="white-space:nowrap">'+String(t).replace(/[<>&]/g,'')+'</span>';}   /* an amount never breaks between its sign and its figure */
 function toast(msg,err){const t=document.createElement('div');t.className='toast'+(err?' err':'');t.textContent=msg;{const low=[...document.querySelectorAll('.toast')].reduce((m,x)=>Math.max(m,x.getBoundingClientRect().bottom),0);if(low)t.style.top=(low+6)+'px';}   /* a second message goes under the first: they used to lie on top of each other, unreadable */
   document.body.appendChild(t);setTimeout(()=>t.remove(),err?Math.min(12000,Math.max(4000,String(msg).length*55)):2200);}   /* a long refusal stays long enough to be read (3 Dec 2026: the holding-time notice, 31 words, and the thin-liquidity alert, 45 words, were gone after 4 s); short ones as before */
 
@@ -1184,7 +1186,7 @@ async function loadPerf(){try{const d=istDay(),q=dateQS('pnl');
     rows=[['Realised (Closed Trades)',sg(real),c(real)]].concat(val?[['Open Positions At Week Close',sg(val),c(val)]]:[],[['Commission',comm?inr(-comm):inr(0),'mut'],['Net P&L',sg(net),c(net)]]);}
   renderWeeks(wk);
   $('#pnlCards').innerHTML=rows.map(([k,x,cl],i)=>`<div class="plrow${(['P&L','Net Balance'].includes(k)||k.startsWith('Net P&L'))?' tot':''}${i&&['Unrealised','Commission','Net Balance'].includes(k)?' sep':''}"><span>${k}</span><b class="num ${cl}">${x}</b></div>`).join('');
-  $('#perfMeta').textContent=a.closing_trades?`${a.closing_trades} Closed Trades · ${a.win_rate}% Winners · Best ${inr(a.best)} · Worst ${inr(a.worst)}`:(q?'No closed trades in these dates':'');}catch(e){}}
+  $('#perfMeta').innerHTML=a.closing_trades?`${+a.closing_trades} Closed Trades · ${+a.win_rate}% Winners · Best ${nbr(inr(a.best))} · Worst ${nbr(inr(a.worst))}`:(q?'No closed trades in these dates':'');   /* nbr: on a narrow phone the line broke between the minus and its figure ("Worst -" / "₹535"), 4 Dec 2026 */}catch(e){}}
 /* weekly settlement: the running week and every finished week, each with its own Excel */
 let wkCache={};
 async function renderWeeks(wk){const el=$('#wkList');if(!el||!wk)return;
@@ -1193,7 +1195,7 @@ async function renderWeeks(wk){const el=$('#wkList');if(!el||!wk)return;
   const start=w=>{const b=new Date(w+'T00:00:00Z');b.setUTCDate(b.getUTCDate()-6);return b.toISOString().slice(0,10);};
   for(const w of wk.weeks){if(!wkCache[w]){try{const r=await api('/weekly?week_end='+w);wkCache[w]=r.row;}catch(e){}}}
   const line=(w,r,fin)=>r?`<div class="wkrow"><div style="flex:1;min-width:0"><b>${lab(w)}</b> <span class="pill ${fin?'FILLED':'OPEN'}">${fin?'FINAL':'RUNNING'}</span>
-      <div class="small mut" style="margin-top:3px">Closed trades ${sg(r.closed)} · Open positions ${fin?'at week close':'now'} ${sg(r.valuation)} · Commission ${r.commission?inr(-r.commission):inr(0)}</div></div>
+      <div class="small mut" style="margin-top:3px">Closed trades ${nbr(sg(r.closed))} · Open positions ${fin?'at week close':'now'} ${nbr(sg(r.valuation))} · Commission ${nbr(r.commission?inr(-r.commission):inr(0))}</div></div>
       <div style="text-align:right;flex:0 0 auto"><b class="num ${c(r.result)}" style="font-size:16px">${sg(r.result)}</b><div><a class="small" style="color:var(--acc)" href="/api/export.xlsx?from=${start(w)}&to=${w}">⬇ Excel</a></div></div></div>`:'';
   el.innerHTML='<h3 style="margin:16px 0 8px">Weekly Settlement</h3><div class="small mut" style="margin-bottom:8px">A week runs Monday to Sunday. At Sunday 11:59 pm open positions are valued at the closing price and carried forward at it, the week is settled, and your coins go back to the allocated amount.</div>'
     +'<div class="card" style="padding:4px 12px">'+line(wk.week_end,wk.row,false)+wk.weeks.map(w=>line(w,wkCache[w],true)).join('')+'</div>';}
@@ -1301,8 +1303,8 @@ boot();
   function hideAll(){bar.classList.add('hidden');if(row)row.classList.add('hidden');}
   if(standalone){hideAll();return;}
   function showIosHint(){$('#pwaMsg').innerHTML='On iPhone (Safari): tap the <b>Share</b> button (the square with an arrow pointing up) in the bar at the bottom — if you do not see it, tap <b>•••</b> first — then scroll down and choose <b>Add to Home Screen</b>.';$('#pwaGo').classList.add('hidden');}
-  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferred=e;if(!dismissed&&state.me)bar.classList.remove('hidden');});
-  async function install(){if(deferred){deferred.prompt();const r=await deferred.userChoice;deferred=null;if(r&&r.outcome==='accepted')hideAll();}else if(ios){showIosHint();bar.classList.remove('hidden');}else{$('#pwaMsg').textContent='Open this page in Chrome, then use the browser menu → "Add to Home screen".';bar.classList.remove('hidden');}}
+  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferred=e;$('#pwaGo').classList.remove('hidden');if(!dismissed&&state.me)bar.classList.remove('hidden');});
+  async function install(){if(deferred){deferred.prompt();const r=await deferred.userChoice;deferred=null;if(r&&r.outcome==='accepted')hideAll();}else if(ios){showIosHint();bar.classList.remove('hidden');}else{$('#pwaMsg').textContent='Open this page in Chrome, then use the browser menu → "Add to Home screen".';$('#pwaGo').classList.add('hidden');bar.classList.remove('hidden');}}   /* no install offer from this browser: the banner explains the way by hand; its own Install button could only repeat this sentence (a dead button, 4 Dec 2026), so it is hidden as in the iPhone hint */
   $('#pwaGo').onclick=install;if(row)$('#pwaRowGo').onclick=install;
   $('#pwaX').onclick=()=>{bar.classList.add('hidden');dismissed=true;try{localStorage.setItem('lfx_pwa_dismissed','1');}catch(e){}};
   window.addEventListener('appinstalled',hideAll);

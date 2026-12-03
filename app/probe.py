@@ -2130,7 +2130,7 @@ class Probe:
                         self.ok("a backup from the last two days exists", bool(bk["latest"]) and bk["latest"] >= f"limefx-{(_ist() - timedelta(days=1)).date().isoformat()}.db", str(bk["latest"]))
                     if chk:
                         self.ok("the latest backup was opened and is complete", bool(chk.get("ok")), chk.get("why") or f"{chk.get('file')}: {chk.get('users')} accounts, {chk.get('ledger')} ledger lines")
-                    if _wd.STARTED and (time.time() - _wd.STARTED) > 60:             # the first backup round after a restart clears them
+                    if _wd.STARTED and (time.time() - _wd.STARTED) > 30:             # the first backup round after a restart clears them
                         # the check of a backup left two side files beside each day's file, which the pruning never removed (4 Dec 2026)
                         _bd = M.config.DATA_DIR / "backups"
                         _side = [x.name for x in _bd.glob("limefx-*.db-*") if x.name.endswith(".db-shm") or (x.name.endswith(".db-wal") and x.stat().st_size == 0)] if _bd.exists() else []

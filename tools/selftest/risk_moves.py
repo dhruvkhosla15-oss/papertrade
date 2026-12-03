@@ -7,7 +7,9 @@ Nothing here touches the live site; no network; safe to run beside other copies 
 
     python3 tools/selftest/risk_moves.py              every block (about 4 minutes; the guard blocks wait in real time)
     python3 tools/selftest/risk_moves.py r1 r3        only the named blocks: r1 r3 two stop thin open spread week
-                                                      hold delay race stale thinfut expiry crowd
+                                                      hold delay race stale thinfut expiry crowd mcall back
+                                                      (mcall: a margin call on a thin book with a stop, a target and an opening
+                                                      limit resting; back: the automatic closes while a feed is down and just back)
 """
 import asyncio
 import json
@@ -1125,12 +1127,117 @@ def block_race():
     return res_a, res_d
 
 
+# =====================================================================================================================
+def block_mcall():
+    """A margin call on a thin book while a stop-loss, a target and an opening limit rest (the fix released 3 Dec 2026):
+    the opening limit, which blocks margin, is cancelled at once; the lots still open keep their stop and target."""
+    say("\n== margin call on a thin book with a stop, a target and an opening limit resting (released 3 Dec) ==")
+    for market, (fut, opt, fut2, _) in MARKETS.items():
+        reset()
+        ins = feed.instruments[fut]
+        u = user(10_000_000.0)
+        lots = fill_to(u, fut, "BUY", share=0.7)
+        base = BASE[ins.name]
+        nd = 4 if ins.exchange in ("CDS", "FOREX") else 2
+        cap = cap_of(ins)
+        stops, tgts = [], []
+        left = lots
+        while left > 0:
+            n = min(left, cap); left -= n
+            stops.append(order(u, fut, "SELL", n, "SL", trigger_price=round(base * 0.72, nd)))
+            tgts.append(order(u, fut, "SELL", n, "LIMIT", limit_price=round(base * 1.05, nd)))
+        i2 = feed.instruments[fut2]
+        opener = order(u, fut2, "BUY", 1, "LIMIT", limit_price=round(BASE[i2.name] * 0.95, 4 if i2.exchange in ("CDS", "FOREX") else 2))
+        ok(f"{market}: stop, target and opening limit rest", all(not isinstance(x, str) and x.status == "OPEN" for x in stops + tgts + [opener]), str([x if isinstance(x, str) else x.status for x in stops + tgts + [opener]]))
+        blocked = opener.margin_blocked if not isinstance(opener, str) else 0
+        feed.depth[fut] = max(1, lots // 15)         # buyers for about a third of the position (five levels together)
+        seen = feed.depth[fut] * 5
+        # how big a gap makes a margin call: equity < maintenance. Try 4%..14%
+        hit = None
+        for pct in [x / 2 for x in range(2, 50)]:
+            feed.move(ins.name, base * (1 - pct / 100))
+            f = funds(u)
+            if f["maintenance"] > 0 and f["equity"] < f["maintenance"]:
+                hit = pct; break
+        before = lots_of(u, fut)
+        passes()
+        after1 = lots_of(u, fut)
+        so = [db.get(Order, x.id) for x in stops]; to = [db.get(Order, x.id) for x in tgts]; op = db.get(Order, opener.id)
+        mc = [o for o in sys_orders(u) if (o.reason or "").startswith("Liquidated")]
+        rest_stop = sum(o.lots for o in so if o.status == "OPEN"); rest_tgt = sum(o.lots for o in to if o.status == "OPEN")
+        ok(f"{market}: the gap of {hit}% is a margin call and sells only what the thin book shows", bool(mc) and 0 < after1 < before and before - after1 <= seen, f"hit {hit} {before}->{after1} seen {seen} mc {len(mc)}")
+        ok(f"{market}: the opening limit (it blocks margin) is cancelled at once", op.status == "CANCELLED" and "margin call" in (op.reason or ""), f"{op.status} {op.reason}")
+        ok(f"{market}: the lots still open keep their stop and their target, cut to the lots left", all(o.lots <= after1 for o in so + to if o.status == "OPEN") and rest_stop >= after1 and rest_tgt >= after1 and all(o.status == "OPEN" for o in so + to),
+           f"left {after1}; stop {rest_stop} {[(o.status, o.lots, o.reason) for o in so][:2]}; target {rest_tgt}")
+        ok(f"{market}: one auto square-off charge per system order", len(charges(u)) == len(sys_orders(u)), f"{len(charges(u))} {len(sys_orders(u))}")
+        f1 = funds(u)
+        # the book refills; the following passes close what the rule still asks for; in the end nothing rests without a position
+        n = 0
+        while n < 12:
+            engine._consumed.clear(); feed.move(ins.name, base * (1 - hit / 100) * (1 - 0.0001 * (n + 1))); passes(); n += 1
+            f = funds(u)
+            if not lots_of(u, fut) or not (f["margin_short"] or (f["maintenance"] > 0 and f["equity"] < f["maintenance"])):
+                break
+        left_ = lots_of(u, fut)
+        so = [db.get(Order, x.id) for x in stops]; to = [db.get(Order, x.id) for x in tgts]
+        rest_stop = sum(o.lots for o in so if o.status == "OPEN"); rest_tgt = sum(o.lots for o in to if o.status == "OPEN")
+        ok(f"{market}: after the following passes the stop and target match what is left (or are cancelled with the last lot)", all(o.lots <= left_ for o in so + to if o.status == "OPEN") and (rest_stop >= left_ and rest_tgt >= left_) and (left_ > 0 or rest_stop + rest_tgt == 0),
+           f"left {left_} stop {rest_stop} tgt {rest_tgt} {[(o.status, o.lots) for o in so + to]}")
+        # the price comes back up through the target: it may only close, never open a short
+        if left_:
+            feed.depth.pop(fut, None)
+            feed.move(ins.name, base * 1.06); engine._pending_scheduled.clear()
+            run(engine._process_pending(fut, feed.prices[fut]["ltp"])); db.expire_all()
+            ok(f"{market}: the target then closes exactly the lots left: flat, never short", lots_of(u, fut) == 0 and qty(u, fut) == 0, f"{qty(u, fut)}")
+        say(f"   {market:9s} {lots} lots, margin call at a {hit}% gap, buyers for {seen}: {before}->{after1} lots in the first pass ({len(mc)} margin-call order(s)); opening limit: {op.status} "
+            f"(blocked {blocked:,.0f}); passes after: {n}, {left_} lots left with stop / target for {rest_stop} / {rest_tgt} lots resting; "
+            f"charges {len(charges(u))} for {len(sys_orders(u))} system orders; Net {c(funds(u)['equity'])}")
+    reset()
+
+
+def block_back():
+    """Rows 66 / 51: the automatic closes while a feed is down, and while it is JUST BACK (connected again, the contract
+    has no new price yet: what is in memory is the price from before the outage)."""
+    say("\n== rows 66 / 51: the automatic closes while a feed is JUST BACK (connected, no new price for the contract yet) ==")
+    orig_live = type(feed).live
+    for market, (fut, opt, fut2, _) in MARKETS.items():
+        for pct in (5, 10):
+            reset()
+            ins = feed.instruments[fut]
+            u = user()
+            lots = fill_to(u, fut, "BUY")
+            base = BASE[ins.name]
+            # the feed drops; while it is away the market falls; it reconnects: in memory still the price from before
+            feed.connected = False
+            passes(2)
+            n_down = len(sys_orders(u))
+            feed.connected = True
+            back = {fut}
+            type(feed).live = lambda self, token: token not in back and orig_live(self, token)
+            passes(3)
+            n_back = len(sys_orders(u)); f_back = funds(u)
+            r_exit = order(u, fut, "SELL", 1)
+            # the first new price: 5 / 10% lower
+            feed.move(ins.name, base * (1 - pct / 100))
+            back.clear()
+            passes(1)
+            f = funds(u); so = sys_orders(u)
+            px_ok = all(abs((o.fill_price or 0) - feed.prices[fut]["bid"]) / feed.prices[fut]["bid"] < 0.002 for o in so)
+            ok(f"{market} {pct}%: nothing is closed while the feed is down, nor while it is just back (old price in memory)", n_down == 0 and n_back == 0, f"{n_down} {n_back}")
+            ok(f"{market} {pct}%: the user's own exit is refused while just back", isinstance(r_exit, str), str(r_exit)[:80])
+            ok(f"{market} {pct}%: at the first new price the rules act, at the NEW price", (len(so) > 0 or not f["margin_short"]) and px_ok, f"{len(so)} {[o.fill_price for o in so]} bid {feed.prices[fut]['bid']}")
+            say(f"   {market:9s} {pct:2d}% while away: down 0 orders, just back {n_back} orders (shown Net {c(f_back['equity'])}, exit: {str(r_exit)[:60]}); first new price: {lots}->{lots_of(u, fut)} lots, "
+                f"{len(so)} system order(s) at {[o.fill_price for o in so][:2]}, Net {c(f['equity'])}")
+            type(feed).live = orig_live
+    reset()
+
 
 BLOCKS = {"r1": block_r1, "r3": block_r3, "two": block_two, "stop": block_stop, "thin": block_thin, "open": block_open, "spread": block_open, "week": block_week,
-          "hold": block_hold, "delay": block_delay, "stale": block_stale, "thinfut": block_thinfut, "expiry": block_expiry, "crowd": block_crowd, "race": block_race}
+          "hold": block_hold, "delay": block_delay, "stale": block_stale, "thinfut": block_thinfut, "expiry": block_expiry, "crowd": block_crowd, "race": block_race,
+          "mcall": block_mcall, "back": block_back}
 
 if __name__ == "__main__":
-    want = [a for a in sys.argv[1:] if a in BLOCKS] or ["r1", "r3", "two", "stop", "thin", "open", "week", "hold", "delay", "race", "stale", "thinfut", "expiry", "crowd"]
+    want = [a for a in sys.argv[1:] if a in BLOCKS] or ["r1", "r3", "two", "stop", "thin", "open", "week", "hold", "delay", "race", "stale", "thinfut", "expiry", "crowd", "mcall", "back"]
     done = set()
     for w in want:
         if BLOCKS[w] not in done:

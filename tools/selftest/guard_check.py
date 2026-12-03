@@ -372,7 +372,7 @@ own.post("/api/admin/users", json={"username": xn, "password": "first123", "disp
 x = login(xn, "first123", "mine12345")
 XT = x.get("/api/futures", params={"exchange": "BFO", "name": "SENSEX"}).json()[0]["token"]
 _xo = lambda side, lots: x.post("/api/orders", json={"token": XT, "side": side, "lots": lots, "order_type": "MARKET"})
-_xheld = lambda: sum(p["lots"] * (1 if p["qty"] > 0 else -1) for p in x.get("/api/positions").json() if p["token"] == XT)
+_xheld = lambda: sum(p["qty"] for p in x.get("/api/positions").json() if p["token"] == XT)
 got = {}
 for case, n in (("whole", 4), ("part", 3)):
     time.sleep(1.1); _xo("BUY", 4); time.sleep(1.1)

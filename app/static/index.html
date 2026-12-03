@@ -100,6 +100,7 @@ td:first-child,th:first-child{text-align:left}
 .chain .itm{background:var(--itm)}
 .chain td.illq{opacity:.35}
 .depth{width:100%;font-size:12px}.depth th{font-weight:500;color:var(--mut);padding:2px 4px;border:0}.depth td{padding:3px 4px;border:0}.depth td.b{color:#60a5fa}.depth td.a{color:#f87171}
+@media(max-width:400px){.depth{font-size:11px}.depth th,.depth td{padding-left:2px;padding-right:2px}.depth td.a{padding-left:8px!important}#depth{overflow-x:auto}}   /* 360-wide phone: the Offer quantity of the market depth was cut off at the right edge of the order ticket (400 read as "4", the total 5000 as "50") for NIFTY, Crypto in rupees, Forex and Global; found 4 Dec 2026. A longer number still scrolls sideways instead of being cut */
 .chain .atm td.strike{color:#fbbf24}
 /* light theme (2 Dec 2026): the at-the-money strike, the market-depth prices and the "Not activated" heading kept their dark-theme colours and were too pale to read on a light background */
 :root[data-theme="light"] .chain .atm td.strike{color:#b45309}:root[data-theme="light"] .depth td.b{color:#1d4ed8}:root[data-theme="light"] .depth td.a{color:#dc2626}.warnT{color:#fbbf24}:root[data-theme="light"] .warnT{color:#b45309}:root[data-theme="light"] #oLock{color:#92400e!important}

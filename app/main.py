@@ -276,6 +276,13 @@ def _name_free(uname: str):
     trading-access switches. A master could create one through the ordinary New user box and give it coins."""
     if uname.startswith(_PROBE):
         raise HTTPException(400, "This username is not available — choose another one")
+    # ...nor end with the mark a DELETED account's name is given ("name~deleted<its number>", see _delete_user).
+    # A master who created a user called "<somebody's login>~deleted<that account's number>" made that account
+    # impossible to delete, the owner's own users and another master's included: the delete ended in a server
+    # error, because the name it wanted to give the account was taken (found 4 Dec 2026).
+    import re
+    if re.search(r"~deleted\d+$", uname):
+        raise HTTPException(400, "This username is not available — choose another one")
 
 
 def _book_users(db, master: Optional[int] = None):
@@ -1022,7 +1029,7 @@ async def candles(token: int, interval: str = "5m", user: User = Depends(current
     ins = feed.instruments.get(token)
     if not ins or ins.segment == "INDICES":
         raise HTTPException(404, "charts are available for options and futures only")
-    data = await asyncio.get_event_loop().run_in_executor(None, feed.candles, token, interval)
+    data = await asyncio.get_event_loop().run_in_executor(_chart_pool, feed.candles, token, interval)
     return {"interval": interval, "candles": data}
 
 
@@ -1249,6 +1256,16 @@ def _temp_stream(uid: int, token: int) -> bool:
 # The figures are on the owner's Settings page (engine.GUARD has the defaults).
 # The daily safety check's own test accounts are left out of 1 and 3 (it times its orders to the second).
 _last_order_at: dict = {}
+# The fresh-price fetch has workers of its own (4 Dec 2026). It used the few shared ones (six on a small server)
+# that also draw the charts, work out a new user's password, fetch the 3:00-3:30 pm average for the expiry
+# settlement, write the backups and send the owner's alarms. With the broker not answering, each waiting order
+# held one for many seconds: one user pressing Buy once a second on a late contract took them all, and a chart,
+# a master's New user and the owner's own pages waited 18 seconds each.
+from concurrent.futures import ThreadPoolExecutor as _ThreadPool
+_fresh_pool = _ThreadPool(max_workers=16, thread_name_prefix="fresh-price")
+# ...and so have the charts, which ask the same broker for their history: one user opening charts (eight at a time)
+# while the broker did not answer took the shared workers the same way (a master's New user 5 s, found 4 Dec 2026).
+_chart_pool = _ThreadPool(max_workers=8, thread_name_prefix="chart")
 
 
 async def _order_guard(db, user: User, token: int):
@@ -1274,7 +1291,7 @@ async def _order_guard(db, user: User, token: int):
     if age is None or age <= fresh_s:
         return          # no price at all yet: the order waits for its first one below
     try:
-        got = await asyncio.get_event_loop().run_in_executor(None, feed.refresh_quote, token)
+        got = await asyncio.get_event_loop().run_in_executor(_fresh_pool, feed.refresh_quote, token)
     except Exception:
         log.exception("fresh price fetch failed")
         got = None

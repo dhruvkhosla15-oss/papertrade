@@ -1292,7 +1292,11 @@ class Engine:
                         # 2 lots SHORT, and the rest of the stop (5 lots) was still resting and sold 5 more on the
                         # way down: 7 lots short (found 26 Nov 2026). The other exit is cut down to the lots left,
                         # as after a partial auto square-off.
-                        self._trim_exits(db, user, _p0, _held0, why="part of the position was closed by your other exit order")
+                        # (skip: this order itself. The database still holds it as waiting until the commit below, so
+                        # the search for the user's other exits found it too, and when it had just sold more than half
+                        # of the position its own record was cut to the lots LEFT: an exit that sold 125 of 173 lots
+                        # stood in the Order Book as "48 lots filled"; the trade and the coins were right. 4 Dec 2026)
+                        self._trim_exits(db, user, _p0, _held0, why="part of the position was closed by your other exit order", skip=o.id)
                     if note and o.status == "FILLED":
                         o.reason = note
                     db.commit()

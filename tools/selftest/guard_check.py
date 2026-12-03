@@ -361,6 +361,29 @@ if w:
 own.post("/api/admin/test/stale", params={"token": T, "no_quote": False})
 ok("the test switch for a stale price does not exist on a real feed (refused unless simulated prices)",
    "isinstance(feed, MockFeed)" in (ROOT / "app" / "main.py").read_text().split("def admin_test_stale", 1)[1][:600])
+# The Exit capped to what is left (released 3 Dec 2026), attacked with two presses inside ONE wait (4 Dec 2026). An
+# order waits 1.5 s and the next may follow after 1 s, so a second sell of the same lots can be on its way while
+# the first has not filled yet. Sent on as it was, the second sold the lots a second time and left the account
+# short. An ordinary user (the daily check's own accounts do not wait, so this cannot be tried there).
+_hold0 = own.get("/api/admin/settings").json().get("min_hold_sec") or 0
+settings(own, min_hold_sec=0)
+xn = f"gx{tag}"
+own.post("/api/admin/users", json={"username": xn, "password": "first123", "display_name": "Guard exit", "initial_coins": 20000000})
+x = login(xn, "first123", "mine12345")
+XT = x.get("/api/futures", params={"exchange": "BFO", "name": "SENSEX"}).json()[0]["token"]
+_xo = lambda side, lots: x.post("/api/orders", json={"token": XT, "side": side, "lots": lots, "order_type": "MARKET"})
+_xheld = lambda: sum(p["lots"] * (1 if p["qty"] > 0 else -1) for p in x.get("/api/positions").json() if p["token"] == XT)
+got = {}
+for case, n in (("whole", 4), ("part", 3)):
+    time.sleep(1.1); _xo("BUY", 4); time.sleep(1.1)
+    out2 = {}
+    ta = threading.Thread(target=lambda: out2.update(a=_xo("SELL", n))); ta.start(); time.sleep(1.05)
+    tb = threading.Thread(target=lambda: out2.update(b=_xo("SELL", n))); tb.start(); ta.join(); tb.join(); time.sleep(0.3)
+    got[case] = (out2["a"].status_code, out2["b"].status_code, out2["b"].text[:120], _xheld())
+ok("two sells of the same lots, the second pressed while the first still waits: the account ends flat both times (whole position: the second is told it is closed; part: the second sells only what is left), never short",
+   got["whole"][0] == 200 and got["whole"][1] == 400 and "already been closed" in got["whole"][2] and got["whole"][3] == 0
+   and got["part"][0] == 200 and got["part"][1] == 200 and got["part"][3] == 0, json.dumps(got))
+settings(own, min_hold_sec=_hold0)
 w2 = own.get("/api/admin/watch")
 ok("the owner can see the trading watch any time", w2.status_code == 200 and "accounts" in w2.json(), w2.text[:200])
 print(f"\nGUARD {sum(res)} passed, {len(res) - sum(res)} failed")

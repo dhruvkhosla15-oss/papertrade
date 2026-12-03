@@ -955,7 +955,7 @@ class Probe:
             if not (st == 200 and o2.get("status") == "FILLED" and o2.get("lots") == 3) or now is None or abs(held + ins.lot_size) > 1e-9:
                 # refused (a thin future takes no new position), filled in part, or the stop was reached meanwhile
                 self.note("flip with a resting stop inconclusive", f"the 3-lot sale did not flip the position ({d or o2.get('reason', '') or o2.get('status', '')})"[:150]); return
-            self.ok(name, now["status"] != "OPEN", f"1 lot short after the flip, the old stop for 2 lots is still waiting")
+            self.ok(name, now["status"] != "OPEN", f"1 lot short after the flip; the old stop for 2 lots: {str(now['status']).lower()}")
         finally:
             try:
                 await self._flatten(cb)

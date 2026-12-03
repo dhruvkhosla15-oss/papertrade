@@ -2443,10 +2443,16 @@ async def watchdog_loop():
             try:
                 exp = _domain_expiry()
                 nowi = datetime.utcnow() + IST; left = (exp - nowi.date()).days
-                if left in (30, 14, 7, 3, 2, 1, 0) and nowi.hour >= 10 and get_setting_safe("domain_reminded") != f"{exp}:{left}":
-                    set_setting_safe("domain_reminded", f"{exp}:{left}")
-                    await tell(f"⏰ limefx: the domain name limefx.in runs out on {exp.strftime('%d %b %Y')} ({left} day{'s' if left != 1 else ''} left). "
-                               "It is registered at GoDaddy. Log in there and renew it, or make sure auto-renew is on. If it lapses, the site cannot be reached.")
+                if left in (30, 14, 7, 3, 2, 1, 0) and nowi.hour >= 10 and get_setting_safe("domain_reminded") != f"{exp}:{left}" \
+                        and _wd.due(f"domain:{exp}:{left}", 600):
+                    # The reminder counts as given only once the message service has taken it. It used to be marked
+                    # as given first: when the service could not be reached in that one minute (or refused), that
+                    # day's reminder was never sent, and the next came only at the next step, up to 16 days later
+                    # (found 4 Dec 2026). Tried again every ten minutes for the rest of the day until it is taken.
+                    err = await tell(f"⏰ limefx: the domain name limefx.in runs out on {exp.strftime('%d %b %Y')} ({left} day{'s' if left != 1 else ''} left). "
+                                     "It is registered at GoDaddy. Log in there and renew it, or make sure auto-renew is on. If it lapses, the site cannot be reached.")
+                    if not err:
+                        set_setting_safe("domain_reminded", f"{exp}:{left}")
             except Exception:
                 log.exception("domain reminder failed")
             # Zerodha refusing a login has its own plain message (or none, when it is yesterday's login running

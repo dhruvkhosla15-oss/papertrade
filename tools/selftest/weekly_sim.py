@@ -1438,6 +1438,16 @@ try:
     ok("domain: 7 days before, one reminder with the date and the days left", len(_g) == 1 and "02 Dec 2026" in _g[0] and "(7 days left)" in _g[0], str(_g)[:200])
     ok("domain: the same day it is not sent twice", _dm_round(7, 15) == [])
     ok("domain: on the last day it is sent again", len(_dm_round(0, 10)) == 1)
+    # the message service does not take the reminder (down for that minute): it is given again, then once only (4 Dec 2026)
+    _dm_tries = []
+    _PB._telegram = lambda _m: (_dm_tries.append(_m), "could not send (ConnectError)")[1]
+    _dm_round(3, 10)
+    _PB._telegram = lambda _m: (_dm_told.append(_m), "")[1]
+    for _k in [_k for _k in _WD._alerted if _k.startswith("domain:")]:
+        _WD._alerted.pop(_k, None)                                                              # ten minutes later
+    _g = _dm_round(3, 10)
+    ok("domain: a reminder the message service did not take is given again at a later look, and then not a second time",
+       len([_m for _m in _dm_tries if "domain name" in _m]) == 1 and len(_g) == 1 and "(3 days left)" in _g[0] and _dm_round(3, 11) == [], f"tries {len(_dm_tries)}, then {str(_g)[:120]}")
     ok("domain: Site health shows the days left", (os.environ.__setitem__("PT_DOMAIN_EXPIRY", "2099-01-01"), M._health()["domain"])[1]["expires"] == "2099-01-01")
     _g = _dm_round("next year", 11)
     try:

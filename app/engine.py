@@ -1462,7 +1462,14 @@ class Engine:
                                 continue
                             try:
                                 fill_at, _n, _f = self.book_fill(db, ins, o.side, o.qty)
-                                fill_at, _sl = self.slip(db, db.get(User, o.user_id), ins, o.side, fill_at)   # a triggered stop is a market order
+                                # A triggered stop is a market order: it takes the fair-price step of 4 Dec 2026 like one.
+                                # It did not: a BUY stop one step above the last price, placed the moment the stock had
+                                # jumped, was filled at the future's old book as soon as that book moved a single step
+                                # (+2,196 coins on one lot where a market order at the same moment lost 1,529; found 5 Dec 2026).
+                                _su = db.get(User, o.user_id)
+                                fill_at, _fv = self.fair_fill(db, _su, ins, o.side, fill_at)
+                                fill_at, _sl = self.slip(db, _su, ins, o.side, fill_at)
+                                _sl = _fv + _sl
                                 if _f < o.qty:
                                     # Fewer lots are on offer than the stop asks for. The rest used to be dropped
                                     # without a word: a stop for 7 crude lots that met 2 visible lots sold 2 and

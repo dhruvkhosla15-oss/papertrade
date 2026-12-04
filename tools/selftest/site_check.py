@@ -749,7 +749,8 @@ def ui_block_5dec(br, actx, uctx, ok):
     (stock-futures slippage, fair-price fill, how late a price may arrive from the exchange) each have a box that
     shows the stored figure, sends it on Save and comes back as the server kept it; the third had no box at all
     (it could only be changed by a hand-made request), and the fair-price box said "its stock or index" although
-    index futures are never filled that way."""
+    index futures are never filled that way. (2) User panel on a 360 wide phone: Save stood 6 px outside the
+    Trading access box and both buttons broke into three lines."""
     A = actx.request
     def until(page, js, ms=12000):
         try:
@@ -782,6 +783,19 @@ def ui_block_5dec(br, actx, uctx, ok):
     finally:
         A.post(f"{B}/api/admin/settings", data={"margin_pct": cur["margin_pct"], **{k: cur[k] for k in keys}})
         ctx.close()
+    ctx = br.new_context(viewport={"width": 360, "height": 780}); ctx.add_cookies(actx.cookies()); page = ctx.new_page()
+    try:
+        page.goto(f"{B}/admin"); until(page, "typeof users !== 'undefined' && document.querySelectorAll('#uTbl tbody tr').length > 0", 15000)
+        page.evaluate("() => document.querySelector('#uTbl tbody tr td').click()")
+        got = until(page, "!!document.querySelector('#accUsrSave') && document.querySelector('#accUsrSave').getClientRects().length > 0", 10000)
+        m = page.evaluate("""() => { const b = document.querySelector('#accUsrSave'), d = document.querySelector('#accUsrDef'), box = b && b.closest('details');
+            if (!b || !d || !box) return null; const r = b.getBoundingClientRect(), x = box.getBoundingClientRect();
+            return {save_right: Math.round(r.right), box_right: Math.round(x.right), save_h: Math.round(r.height), def_h: Math.round(d.getBoundingClientRect().height)}; }""") if got else None
+        ok("Master, user panel on a 360 wide phone: 'Same as default' and 'Save' of Trading access are inside their box, each on one line",
+           bool(m) and m["save_right"] <= m["box_right"] - 4 and m["save_h"] <= 48 and m["def_h"] <= 48, m)
+    except Exception as e:
+        ok("UI block 5 Dec (user panel on a phone) ran to its end", False, repr(e)[:300])
+    ctx.close()
 
 
 def main():

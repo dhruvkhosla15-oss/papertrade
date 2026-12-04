@@ -2038,6 +2038,43 @@ class Probe:
                         "; ".join(cm_bad[:6]) or f"{cm_n} trade(s) looked at")
             except Exception as e:
                 self.note("commission against the ledger could not be read", f"{type(e).__name__}: {e}"[:160])
+            # One price for a moved fill (checked on real data since 5 Dec 2026). A user's fill that the market
+            # slippage or the fair-price step of a stock future (4 Dec 2026) moved away from the book must stand at
+            # ONE price in the books: the order's fill price, the trade's price, the last price of the owner's note
+            # and the price named in the commission line of the ledger. If the step were ever applied to one of
+            # them and not the others, the user's screen, his Excel file, the P&L and the Shadow Book would tell
+            # different stories about the same fill. Read only. Orders with one trade only; from 4 Dec 2026 on (older
+            # notes rounded the prices to six figures); a fill whose ledger line is not found is not judged.
+            try:
+                import re as _re5
+                mv_bad = []; mv_n = 0
+                _s5 = max(datetime.utcnow() - _tdw(days=5), datetime(2026, 12, 4))
+                _names = {u.id: u.username for u in users}
+                for o in db.query(Order).filter(Order.status == "FILLED", Order.created_at > _s5).all():
+                    r_ = o.reason or ""
+                    if o.user_id not in _names or o.fill_price is None or ("market slippage" not in r_ and "fair price:" not in r_):
+                        continue
+                    ts_ = db.query(Trade).filter_by(order_id=o.id).all()
+                    if len(ts_) != 1:
+                        continue
+                    t_ = ts_[0]; mv_n += 1; why = ""
+                    if abs((t_.price or 0.0) - o.fill_price) > 1e-6:
+                        why = f"trade at {t_.price}, order filled at {o.fill_price}"
+                    m_ = _re5.findall(r"(?:market slippage [\d.]+%:|fair price: book) \d+\.\d{2,4} → (\d+\.\d{2,4})", r_)
+                    if not why and m_ and abs(float(m_[-1]) - o.fill_price) > (0.0051 if len(m_[-1].split(".")[1]) == 2 else 0.000051):
+                        why = f"the owner's note ends at {m_[-1]}, order filled at {o.fill_price}"
+                    if not why:
+                        for l_ in db.query(Ledger).filter(Ledger.user_id == o.user_id, Ledger.kind == "COMMISSION",
+                                                          Ledger.created_at > t_.created_at - _tdw(seconds=3), Ledger.created_at < t_.created_at + _tdw(seconds=3)).all():
+                            k_ = _re5.search(_re5.escape(f"on {t_.side} {t_.qty} {t_.symbol} @ ") + r"([\d.]+)", l_.note or "")
+                            if k_ and "Auto square-off" not in (l_.note or "") and abs(float(k_.group(1)) - o.fill_price) > 0.00051:
+                                why = f"the ledger line says @ {k_.group(1)}, order filled at {o.fill_price}"
+                    if why:
+                        mv_bad.append(f"{_names[o.user_id]} {o.symbol}: {why}")
+                self.ok("a fill moved by the market slippage or the fair-price step stands at one price: order, trade, owner's note and ledger line", not mv_bad,
+                        "; ".join(mv_bad[:6]) or f"{mv_n} moved fill(s) looked at")
+            except Exception as e:
+                self.note("moved fills against the books could not be read", f"{type(e).__name__}: {e}"[:160])
             nopx = sorted({p.symbol for p in db.query(Position).filter_by(is_closed=False).all() if p.qty and _wk.close_price(self.engine, p) is None})
             self.ok("every open position has a price the weekly cut-off can value it at", not nopx, ", ".join(nopx[:8]))
             over = []

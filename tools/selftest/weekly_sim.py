@@ -2708,6 +2708,31 @@ engine._consumed.clear(); run(engine._process_pending(FIX, 26380.0)); db.expire_
 ok("exchange lag: an order that only closes the position is never held back by a late price", _lx.status == "FILLED" and _fq(FIX) == 0, f"{_lx.status} {_lx.fill_price}")
 feed.prices[FIX].pop("lag", None); _set(db, "max_exchange_lag_sec", "0"); db.commit()
 
+# ==== 5 Dec 2026: a stock future whose usual gap is not known yet takes no new position =====================================
+FF2 = 74
+feed.instruments[FF2] = Instrument(FF2, "FAIRCOFUT2", "FAIRCO", "NFO", "NFO-FUT", "FUT", _fe, 0, 1000, 0.05)
+_set(db, "fair_gap_pct", "0.05"); db.commit()
+feed._refcount[FF2] = 1; _spot(1003.0); _book(FF2, 1004.9, 1005.1)      # nobody watched this contract: its book is the old one, its stock has jumped
+try:
+    engine._consumed.clear(); engine.place_order(db, users["fair"], FF2, "BUY", 1); _r = "filled"
+except EngineError as _e:
+    _r = str(_e); db.rollback()
+ok("fair price: a market buy in a stock future that began streaming this second (its usual gap not yet known) is not filled at the book: 'try again in a few seconds'",
+   "try again in a few seconds" in _r and _fq(FF2) == 0, _r)
+_l2 = engine.place_order(db, users["fair"], FF2, "BUY", 1, order_type="LIMIT", limit_price=1006.0); stamp()
+engine._consumed.clear(); run(engine._process_pending(FF2, 1005.0)); db.expire_all(); db.refresh(_l2)
+ok("fair price: a limit through the market in that contract waits too", _l2.status == "OPEN" and _fq(FF2) == 0, f"{_l2.status}")
+for _ in range(engine.FAIR_WARM + 3):
+    _spot(1003.0); _book(FF2, 1004.9, 1005.1); engine.fair_sample()
+engine._consumed.clear(); run(engine._process_pending(FF2, 1005.0)); db.expire_all(); db.refresh(_l2)
+ok("fair price: once the gap is known (about 20 s) the order fills at the book price", _l2.status == "FILLED" and near(_l2.fill_price, 1005.1, 0.001), f"{_l2.status} {_l2.fill_price}")
+engine._basis.pop(FF2, None)
+ok("fair price: an exit is never held back by an unknown gap", trade("fair", FF2, "SELL", 1).status == "FILLED" and _fq(FF2) == 0)
+engine._basis.pop(FF2, None); engine._fair_first[FF2] = time.time() - engine.FAIR_WAIT - 1
+ok("fair price: a contract whose stock sends no price is traded on its book again after 30 s (never shut for good)", not engine.fair_unknown(db, users["fair"], feed.instruments[FF2]))
+ok("fair price: index futures, and the rule switched off, never wait", not engine.fair_unknown(db, users["fair"], feed.instruments[FIX]))
+feed._refcount.pop(FF2, None); engine.fair_sample()
+
 if __name__ == "__main__":
     print(f"\nWEEKLY SIMULATION: {checks['pass']} passed, {checks['fail']} failed")
     sys.exit(1 if checks["fail"] else 0)

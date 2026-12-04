@@ -24,7 +24,7 @@ os.environ.update(PT_ACCESS_ALL="1", PT_DATA_DIR=TMP, PT_FEED="mock", PT_ENFORCE
                   # The thin-futures rule for new positions (2 Dec 2026) is off here: this simulation runs on a fake clock
                   # and builds thin books on purpose to test the week, the expiry and the square-off. guard_check.py tests it.
                   # Market slippage is off here too: the money checks below are written to the exact book price.
-                  PT_FUT_MAX_TRADE_AGE_SEC="0", PT_FUT_MAX_SPREAD_PCT="0", PT_MARKET_SLIPPAGE_PCT="0", PT_MIN_HOLD_SEC="0")
+                  PT_FUT_MAX_TRADE_AGE_SEC="0", PT_FUT_MAX_SPREAD_PCT="0", PT_MARKET_SLIPPAGE_PCT="0", PT_STOCK_FUT_SLIPPAGE_PCT="0", PT_MIN_HOLD_SEC="0")
 sys.path.insert(0, ROOT)
 
 from app import db as D                                   # noqa: E402
@@ -2553,6 +2553,118 @@ for _mn in ("mc_none", "mc_part", "mc_deep"):
            f"qty {_rq(_mn, F_CRUDE)} stop {_ms.status} {_ms.reason} target {_mt.status} {_mt.reason}")
     _ll = db.query(Ledger).filter_by(user_id=_mu.id).order_by(Ledger.id.desc()).first()
     ok(f"margin call ({_mn}): coins equal the last ledger line", near(_mu.balance, _ll.balance_after, 0.011), f"{_mu.balance} vs {_ll.balance_after}")
+
+# ==== 4 Dec 2026: fair price of a stock future, and the stock-futures slippage ===========================================
+# A trader bought stock futures the moment their stock had jumped, at the future's old price. A future is now filled at
+# the price its stock allows when the book is more than fair_gap_pct behind; stock futures carry their own slippage.
+from app.db import set_setting as _set
+_fd = day(W40, 4, 11); _fe = (_fd + timedelta(days=20)).date().isoformat()
+FS, FF, FIX = 71, 72, 73
+feed.instruments[FS] = Instrument(FS, "FAIRCO", "FAIRCO", "NSE", "INDICES", "EQ", "", 0, 1, 0.05)
+feed.instruments[FF] = Instrument(FF, "FAIRCOFUT", "FAIRCO", "NFO", "NFO-FUT", "FUT", _fe, 0, 1000, 0.05)
+feed.instruments[FIX] = Instrument(FIX, "NIFTYFAIRFUT", "NIFTY", "NFO", "NFO-FUT", "FUT", _fe, 0, 75, 0.05)
+at(_fd); px(nifty=26300); feed.set(FIX, 26350.0)
+mk_user("fair", 9_000_000)
+_fq = lambda t: sum(p.qty for p in db.query(Position).filter_by(user_id=users["fair"].id, token=t, is_closed=False))
+
+
+def _book(tok, bid, ask):
+    feed.set(tok, (bid + ask) / 2)
+    feed.prices[tok].update({"bid": bid, "ask": ask, "bids": [(bid, 10 ** 7, 5)], "asks": [(ask, 10 ** 7, 5)], "ts": time.time()})
+
+
+def _spot(v):
+    feed.set(FS, v); feed.prices[FS]["ts"] = time.time()
+
+
+def _lastord(tok):
+    o = db.query(Order).filter_by(user_id=users["fair"].id, token=tok).order_by(Order.id.desc()).first()
+    db.refresh(o); return o
+
+
+feed._refcount = getattr(feed, "_refcount", {}); feed._refcount[FF] = 1; feed._refcount[FIX] = 1
+if not hasattr(feed, "subscribe"):
+    feed.subscribe = lambda toks: [feed._refcount.__setitem__(t, feed._refcount.get(t, 0) + 1) for t in toks]
+    feed.unsubscribe = lambda toks: [feed._refcount.pop(t, None) for t in toks]
+_spot(1000.0); _book(FF, 1001.9, 1002.1)                  # the future usually stands about 0.2% above its stock
+_set(db, "fair_gap_pct", "0.05"); db.commit()
+ok("fair price: a contract whose usual gap is not yet known is filled at the book, as before",
+   engine.fair_fill(db, users["fair"], feed.instruments[FF], "BUY", 1002.1) == (1002.1, ""))
+for _ in range(engine.FAIR_WARM + 3):
+    _spot(1000.0); _book(FF, 1001.9, 1002.1); engine.fair_sample()
+ok("fair price: the stock is kept streaming for a future somebody watches, and the usual gap is learnt (about +0.21% to buy, +0.19% to sell)",
+   FS in engine._fair_pins and near(engine._basis[FF]["a"] * 100, 0.21, 0.005) and near(engine._basis[FF]["b"] * 100, 0.19, 0.005), str(engine._basis.get(FF)))
+ok("fair price: in a calm market the fair price is the book price and nothing is changed",
+   engine.fair_fill(db, users["fair"], feed.instruments[FF], "BUY", 1002.1) == (1002.1, "") and engine.fair_fill(db, users["fair"], feed.instruments[FF], "SELL", 1001.9) == (1001.9, ""))
+_spot(1003.0)                                              # the stock jumps 0.3%; the future's book has not moved yet
+trade("fair", FF, "BUY", 1)
+_o = _lastord(FF)
+ok("fair price: the stock has jumped 0.3% and the future's book still shows 1,002.10: a market buy is filled at the fair 1,005.11, not at the old price",
+   _o.status == "FILLED" and near(_o.fill_price, 1003.0 * 1.0021, 0.02) and "fair price: book 1002.10" in (_o.reason or ""), f"{_o.fill_price} {_o.reason}")
+ok("fair price: the user sees only his fill price (no book, no fair-price line)", not engine.public_reason(_o.reason), str(engine.public_reason(_o.reason)))
+ok("fair price: the trade and the position stand at that price", near(db.query(Position).filter_by(user_id=users["fair"].id, token=FF, is_closed=False).first().avg_price, _o.fill_price, 0.011))
+_spot(1000.0); _book(FF, 1001.9, 1002.1)
+for _ in range(3):
+    engine.fair_sample()
+_spot(996.0)                                               # the stock drops 0.4%; the future's bid has not moved
+trade("fair", FF, "SELL", 1)
+_o = _lastord(FF)
+ok("fair price: the stock has dropped 0.4% and the future's bid still shows 1,001.90: a market sell is filled at the fair 997.89",
+   _o.status == "FILLED" and near(_o.fill_price, 996.0 * 1.0019, 0.03) and _fq(FF) == 0, f"{_o.fill_price} {_o.reason}")
+_spot(1000.3)                                              # a move inside the allowed 0.05% changes nothing
+trade("fair", FF, "BUY", 1)
+_o = _lastord(FF)
+ok("fair price: a stock move of 0.03% (inside the 0.05% allowed) leaves the fill at the book price 1,002.10", near(_o.fill_price, 1002.1, 0.001) and "fair price" not in (_o.reason or ""), f"{_o.fill_price} {_o.reason}")
+_spot(990.0)                                               # the other way: the stock FELL, the buyer is not given the lower fair price
+trade("fair", FF, "BUY", 1)
+ok("fair price: only ever the worse of the two for the user: a buyer gets the book 1,002.10 when the fair price is lower", near(_lastord(FF).fill_price, 1002.1, 0.001), str(_lastord(FF).fill_price))
+trade("fair", FF, "SELL", 2)
+# a limit order whose limit the fair price has left keeps waiting
+_spot(1000.0); _book(FF, 1001.9, 1002.1)
+for _ in range(3):
+    engine.fair_sample()
+_spot(1003.0)
+_lo = engine.place_order(db, users["fair"], FF, "BUY", 1, order_type="LIMIT", limit_price=1002.1); stamp()
+engine._consumed.clear(); run(engine._process_pending(FF, 1002.0)); db.expire_all(); db.refresh(_lo)
+ok("fair price: a limit buy at the old book price 1,002.10 is NOT filled while the fair price is 1,005.11: it waits (no way round the rule)",
+   _lo.status == "OPEN" and _fq(FF) == 0, f"{_lo.status} {_lo.fill_price}")
+_spot(1000.0); _book(FF, 1001.9, 1002.1)
+engine._consumed.clear(); run(engine._process_pending(FF, 1002.0)); db.expire_all(); db.refresh(_lo)
+ok("fair price: once the stock is back the same limit order fills at the book price", _lo.status == "FILLED" and near(_lo.fill_price, 1002.1, 0.001), f"{_lo.status} {_lo.fill_price}")
+trade("fair", FF, "SELL", 1)
+# index futures and the daily check's own accounts are left alone; the owner can switch the rule off
+ok("fair price: an index future is never touched (it is liquid and moves before its index)", engine._fair_underlying(feed.instruments[FIX]) is None
+   and engine.fair_fill(db, users["fair"], feed.instruments[FIX], "BUY", 26350.0) == (26350.0, ""))
+_spot(1003.0)
+_set(db, "fair_gap_pct", "0"); db.commit()
+ok("fair price: set to 0 by the owner, the book price is used again", engine.fair_fill(db, users["fair"], feed.instruments[FF], "BUY", 1002.1) == (1002.1, ""))
+_set(db, "fair_gap_pct", "0.05"); db.commit()
+feed.prices[FS]["ts"] = time.time() - 30
+ok("fair price: with no recent price of the stock itself nothing is adjusted (the book price stands)", engine.fair_fill(db, users["fair"], feed.instruments[FF], "BUY", 1002.1) == (1002.1, ""))
+_spot(1100.0)
+ok("fair price: a gap of 10% is a data fault, not a market move: not used", engine.fair_fill(db, users["fair"], feed.instruments[FF], "BUY", 1002.1) == (1002.1, ""))
+# the stock-futures slippage
+_spot(1000.0); _book(FF, 1001.9, 1002.1)
+_set(db, "market_slippage_pct", "0.02"); _set(db, "stock_fut_slippage_pct", "0.10"); db.commit()
+_sp = engine.slip(db, users["fair"], feed.instruments[FF], "BUY", 1000.0)[0], engine.slip(db, users["fair"], feed.instruments[FF], "SELL", 1000.0)[0], \
+      engine.slip(db, users["fair"], feed.instruments[FIX], "BUY", 26350.0)[0], engine.slip(db, users["fair"], feed.instruments[XO] if XO in feed.instruments else feed.instruments[FIX], "BUY", 100.0)[0]
+ok("slippage: a stock future's market order carries 0.10% (1,000 -> 1,001.00 to buy, 999.00 to sell); an index future and an option keep 0.02%",
+   _sp == (1001.0, 999.0, 26355.27, 100.02), str(_sp))
+_spot(1003.0)
+trade("fair", FF, "BUY", 1)
+_o = _lastord(FF)
+ok("fair price and slippage together: fair 1,005.11, then 0.10% on top: 1,006.12; the owner's note shows both steps, the user none",
+   near(_o.fill_price, round(round(1003.0 * (1 + engine._basis[FF]["a"]), 2) * 1.001, 2), 0.011) and "fair price:" in _o.reason and "market slippage 0.1%" in _o.reason
+   and not engine.public_reason(_o.reason), f"{_o.fill_price} {_o.reason}")
+_set(db, "stock_fut_slippage_pct", "0"); db.commit()
+ok("slippage: stock-futures rate set to 0 by the owner: stock futures carry the ordinary 0.02% again", engine.slip(db, users["fair"], feed.instruments[FF], "BUY", 1000.0)[0] == 1000.2)
+_set(db, "market_slippage_pct", "0"); db.commit()
+_spot(1000.0); trade("fair", FF, "SELL", 1)
+_fl = db.query(Ledger).filter_by(user_id=users["fair"].id).order_by(Ledger.id.desc()).first()
+ok("fair price: after all of it the coins equal the last ledger line and nothing is left open", near(users["fair"].balance, _fl.balance_after, 0.011) and _fq(FF) == 0)
+feed._refcount.pop(FF, None); feed._refcount.pop(FIX, None); engine.fair_sample()
+ok("fair price: when nobody watches the future any more its stock is no longer kept streaming", FS not in engine._fair_pins)
+# ==== end of the fair-price block ===========================================================================================
 
 if __name__ == "__main__":
     print(f"\nWEEKLY SIMULATION: {checks['pass']} passed, {checks['fail']} failed")

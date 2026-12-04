@@ -517,6 +517,7 @@ async def startup():
     asyncio.create_task(engine.liquidation_loop())
     asyncio.create_task(backup_loop())
     asyncio.create_task(_probe.loop(app, engine, feed))
+    asyncio.create_task(engine.fair_loop())             # fair price of futures (owner's decision, 4 Dec 2026)
     asyncio.create_task(_watch.loop(feed, engine))       # daily trading watch (owner's decision, 2 Dec 2026)
     asyncio.create_task(daystart_loop())
     asyncio.create_task(feed_watch_loop())
@@ -3443,7 +3444,8 @@ _SETTING_NAMES = {"commission_pct": "futures commission %", "commission_pct_mcx"
                   "order_gap_sec": "time between one user's orders (seconds)", "fut_max_spread_pct": "new futures: max buy/sell gap %",
                   "fut_max_trade_age_sec": "new futures: last trade within (seconds)", "market_slippage_pct": "market order slippage %",
                   "min_hold_sec": "minimum holding time (seconds)",
-                  "max_exchange_lag_sec": "price may arrive this late from the exchange (seconds)"}
+                  "max_exchange_lag_sec": "price may arrive this late from the exchange (seconds)",
+                  "stock_fut_slippage_pct": "stock futures: market order slippage %", "fair_gap_pct": "futures: fair-price fill when the book is behind by %"}
 
 
 def _settings_flat(admin, db) -> dict:
@@ -3478,6 +3480,8 @@ class SettingsIn(BaseModel):
     market_slippage_pct: Optional[float] = None
     min_hold_sec: Optional[float] = None
     max_exchange_lag_sec: Optional[float] = None
+    stock_fut_slippage_pct: Optional[float] = None
+    fair_gap_pct: Optional[float] = None
 
 
 @app.post("/api/admin/settings")

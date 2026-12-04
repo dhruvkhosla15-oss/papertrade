@@ -4083,3 +4083,15 @@ Released now (owner: "make sure such cheating stops"):
 Gate: run.sh 348/0 x2, masters 92/0 x2, timing 19/0 x2, guard 54/0 x2, weekly 6941/0, screens 33/0, site 333/0.
 Owner's idea (longer wait; reject when the price moves against the house during it): NOT built, he wants to
 confirm first.
+- 4 Dec ~13:45 IST, owner: "make the fair price fill and stock future slippage live now". He will not switch stock
+  futures off for the trader (no visible action against one account).
+  - Stock futures: market slippage 0.10% (stock_fut_slippage_pct; index futures, options, MCX stay 0.02%).
+  - Fair price fill (fair_gap_pct 0.05%): for NSE / BSE STOCK futures the usual gap future-to-stock is remembered
+    (2-minute average, per side, sampled every second; the stock and every stock's nearest future are kept
+    streaming). A market order, and a limit order the market has reached, is filled at the fair price when the
+    book is more than 0.05% behind the stock in the user's favour; a limit the fair price has left keeps waiting.
+    Never better than the book. Not for index futures (they lead the index), MCX, Currency, options, auto
+    square-off, expiry. Owner's note shows the step; a user sees only the fill price. Both on the Settings page.
+  - Not proven: that this trader reads the stock's price. The owner's notes on his fills will show it.
+  Gate on the final code: run.sh 348/0 x2, masters 92/0 x2, timing 19/0 x2, guard 54/0 x2, weekly 6961/0
+  (20 new fair-price and slippage checks), screens 33/0, site 333/0.

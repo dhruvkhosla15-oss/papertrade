@@ -75,6 +75,8 @@ class Engine:
         self._unsettled_warned = set()    # positions already reported as impossible to settle (contract not listed)
         self._und_wait = {}               # underlying token -> first time a settlement found its price frozen
         self._und_pinned = set()          # underlyings this engine started streaming for a settlement
+        self._basis = {}                  # future token -> its usual gap to the underlying (see fair_sample)
+        self._fair_ut = {}; self._fair_pins = set(); self._fair_pre = set(); self._fair_pinned_at = 0.0
         self._exp_avg = {}                # (underlying token, expiry day) -> {"v": 3:00-3:30 pm average or None, "first", "last"}
         self._pins = set()                # contracts kept streaming because a position or a resting order needs their price
 
@@ -367,7 +369,10 @@ class Engine:
              "min_hold_sec": ("PT_MIN_HOLD_SEC", 60.0, 0.0, 3600.0),   # a position cannot be reduced or closed sooner than this
              # a streamed price that reached us more than this long after the exchange stamped it is not filled on:
              # a fresh one is fetched first (4 Dec 2026). 0 = off.
-             "max_exchange_lag_sec": ("PT_MAX_EXCHANGE_LAG_SEC", 3.0, 0.0, 60.0)}
+             "max_exchange_lag_sec": ("PT_MAX_EXCHANGE_LAG_SEC", 3.0, 0.0, 60.0),
+             # owner's decisions of 4 Dec 2026 (see fair_fill and slip below). 0 = off.
+             "stock_fut_slippage_pct": ("PT_STOCK_FUT_SLIPPAGE_PCT", 0.10, 0.0, 1.0),   # market slippage on STOCK futures
+             "fair_gap_pct": ("PT_FAIR_GAP_PCT", 0.05, 0.0, 5.0)}   # a future is filled at its fair price when the book is this far behind its underlying
 
     def hold_left(self, db: Session, user, token: int, cur: int):
         """Minimum holding time (owner's decision, 2 Dec 2026): a position may be reduced or closed by its user only
@@ -405,6 +410,146 @@ class Engine:
         return (f"You opened this position at {ist(opened)}. It can be reduced or closed from {ist(opened + timedelta(seconds=need))} "
                 f"— {secs} second{'s' if secs != 1 else ''} to go. Every position is held for at least {int(need)} seconds")
 
+    @staticmethod
+    def is_stock_future(ins) -> bool:
+        from .feed.base import kind_of
+        return bool(ins is not None and getattr(ins, "instrument_type", None) == "FUT" and ins.exchange in ("NFO", "BFO")
+                    and kind_of(ins.exchange, getattr(ins, "name", "") or "") == "stock")
+
+    # ---- fair price of a future (owner's decision, 4 Dec 2026) ------------------------------------------------
+    # A stock future follows its stock, but few people trade it, so its book can stand still for seconds after the
+    # stock has jumped. A trader watched the stock and bought the future at the old price (87%, then 59% wins with
+    # every other rule in force). On the exchange that price is gone in milliseconds; here it could still be hit.
+    # Now: for every NSE / BSE STOCK future the usual gap between the future and its stock is remembered (a slow
+    # average of the last few minutes, for the buying and the selling side). At a fill the future's fair price is
+    # worked out from the underlying's price of that moment; if the book is more than fair_gap_pct behind it, the
+    # order is filled at the fair price, never at the better, older one. A limit order whose limit the fair
+    # price has left keeps waiting. In a calm market the two prices are the same and nothing changes.
+    # Not for index futures (liquid, and they lead the index), MCX / Currency (no underlying quote), options, the
+    # automatic square-off or the expiry settlement.
+    FAIR_TAU = 120.0          # seconds: how slowly the usual gap follows the market
+    FAIR_WARM = 20            # samples (about 20 s) before a contract's usual gap is trusted
+    FAIR_SPOT_AGE = 5.0       # the underlying's price may be this old
+    FAIR_MAX_PCT = 3.0        # a gap wider than this is a data fault, not a market move: not used
+
+    def _fair_underlying(self, ins):
+        if not self.is_stock_future(ins):
+            return None       # stock futures only: an index future is liquid and usually moves BEFORE its index
+        ut = self._fair_ut.get(ins.token)
+        if ut is None:
+            ut = self.feed.index_token_for(ins.name) or -1
+            ui = self.feed.instruments.get(ut)
+            if ui is None or ui.segment != "INDICES":
+                ut = -1
+            self._fair_ut[ins.token] = ut
+        return ut if ut > 0 else None
+
+    def fair_sample(self):
+        """Once a second: remember each streamed future's usual gap to its underlying, and keep the underlyings
+        (and, with the broker feed, every stock's nearest future) streaming so that the gap is known before
+        anybody orders."""
+        import math
+        now = time.time()
+        if now - self._fair_pinned_at > 600:
+            self._fair_pinned_at = now
+            try:
+                self._fair_prepin()
+            except Exception:
+                log.exception("fair price: pinning")
+        want = set()
+        for tok in list(self.feed._refcount):
+            ins = self.feed.instruments.get(tok)
+            ut = self._fair_underlying(ins)
+            if ut is None:
+                continue
+            want.add(ut)
+            if ut not in self._fair_pins:
+                continue                       # pinned below; sampled from the next second on
+            ft, st = self.feed.prices.get(tok), self.feed.prices.get(ut)
+            if not ft or not st or not ft.get("bid") or not ft.get("ask") or not st.get("ltp"):
+                continue
+            if now - (st.get("ts") or 0) > self.FAIR_SPOT_AGE or not self.market_open(ins.exchange):
+                continue
+            spot = st["ltp"]
+            a, b = (ft["ask"] - spot) / spot, (ft["bid"] - spot) / spot
+            if abs(a) > self.FAIR_MAX_PCT / 100 or abs(b) > self.FAIR_MAX_PCT / 100 or a < b:
+                continue
+            rec = self._basis.get(tok)
+            if rec is None or now - rec["t"] > 900:
+                self._basis[tok] = {"a": a, "b": b, "n": 1, "t": now}
+                continue
+            k = 1.0 - math.exp(-min(now - rec["t"], 10.0) / self.FAIR_TAU)
+            rec["a"] += (a - rec["a"]) * k; rec["b"] += (b - rec["b"]) * k
+            rec["n"] += 1; rec["t"] = now
+        for ut in want - self._fair_pins:
+            self.feed.subscribe([ut]); self._fair_pins.add(ut)
+        for ut in list(self._fair_pins - want):
+            self.feed.unsubscribe([ut]); self._fair_pins.discard(ut)
+
+    def _fair_prepin(self):
+        """With the broker feed: keep every underlying's nearest NSE / BSE future streaming, so its usual gap is
+        known before the first order in it (a contract opened seconds ago would have none)."""
+        import os
+        on = os.environ.get("PT_FAIR_PREPIN", "1" if getattr(self.feed, "has_expiry_average", False) is True else "0") == "1"
+        near = {}
+        if on:
+            today = ist_now().date().isoformat()
+            for ins in self.feed.instruments.values():
+                if ins.instrument_type == "FUT" and ins.exchange in ("NFO", "BFO") and ins.expiry and ins.expiry >= today \
+                        and self._fair_underlying(ins) is not None:
+                    cur = near.get((ins.exchange, ins.name))
+                    if cur is None or ins.expiry < cur.expiry:
+                        near[(ins.exchange, ins.name)] = ins
+        want = {i.token for i in near.values()}
+        for t in want - self._fair_pre:
+            self.feed.subscribe([t])
+        for t in self._fair_pre - want:
+            self.feed.unsubscribe([t])
+        self._fair_pre = want
+
+    async def fair_loop(self):
+        from . import watchdog as _wd
+        while True:
+            await asyncio.sleep(1.0)
+            try:
+                _wd.beat("fairprice")
+                self.fair_sample()
+            except Exception:
+                log.exception("fair price sample")
+
+    def fair_price(self, db: Session, ins, side: str):
+        """The future's fair price for this side at this moment, or None when it cannot be said (no underlying
+        quote, the usual gap not yet known, the underlying's price too old, the rule switched off)."""
+        gap = self.guard_settings(db)["fair_gap_pct"]
+        ut = self._fair_underlying(ins)
+        if gap <= 0 or ut is None:
+            return None
+        rec, st = self._basis.get(ins.token), self.feed.prices.get(ut)
+        now = time.time()
+        if not rec or rec["n"] < self.FAIR_WARM or now - rec["t"] > 120 or not st or not st.get("ltp") \
+                or now - (st.get("ts") or 0) > self.FAIR_SPOT_AGE:
+            return None
+        return st["ltp"] * (1 + (rec["a"] if side == "BUY" else rec["b"]))
+
+    def fair_fill(self, db: Session, user, ins, side: str, px: float):
+        """(price, text for the owner's note). The book price `px`, or the fair price when the book is more than
+        fair_gap_pct better for the user than its underlying allows."""
+        if px is None:
+            return px, ""
+        from .probe import is_probe
+        if is_probe(getattr(user, "username", "") or ""):
+            return px, ""
+        fair = self.fair_price(db, ins, side)
+        if fair is None:
+            return px, ""
+        gap = self.guard_settings(db)["fair_gap_pct"]
+        diff = (fair - px) / px * 100 if side == "BUY" else (px - fair) / px * 100      # > 0: the book is behind, in the user's favour
+        if diff <= gap or diff > self.FAIR_MAX_PCT:
+            return px, ""
+        new = round(fair, 2)
+        spot = (self.feed.prices.get(self._fair_underlying(ins)) or {}).get("ltp")
+        return new, f"; fair price: book {px:.2f} → {new:.2f} (underlying {spot:g}, book {diff:.2f}% behind)"
+
     def slip(self, db: Session, user, ins, side: str, px: float, limit: float = None):
         """Slippage on a user's market fill (owner's decision, 2 Dec 2026). Our book is a snapshot: a real market
         order of this size would move the price and lose a little to the queue, ours did not, and a quick scalper
@@ -418,7 +563,12 @@ class Engine:
         from .probe import is_probe
         if is_probe(getattr(user, "username", "") or ""):
             return px, ""
-        pct = self.guard_settings(db)["market_slippage_pct"]
+        g = self.guard_settings(db)
+        pct = g["market_slippage_pct"]
+        if self.is_stock_future(ins) and g["stock_fut_slippage_pct"] > 0:
+            # Owner's decision, 4 Dec 2026: stock futures are thinly traded, and a trader lived on buying them the
+            # moment their stock had moved. Their market orders carry a wider slippage than index contracts.
+            pct = g["stock_fut_slippage_pct"]
         if pct <= 0:
             return px, ""
         nd = 4 if ins.exchange == "CDS" else 2
@@ -920,8 +1070,9 @@ class Engine:
                 raise
             if filled < qty:
                 order.qty = filled; order.lots = filled // ins.lot_size
+            px, _fv = self.fair_fill(db, user, ins, side, px)
             px, _sl = self.slip(db, user, ins, side, px)
-            note = (note or "") + _sl
+            note = (note or "") + _fv + _sl
             if _sl:
                 # owner's panel only (a user never sees anything after the slippage mark): how old the price was
                 _tk = self.feed.prices.get(ins.token) or {}
@@ -1240,8 +1391,14 @@ class Engine:
                                     # Owner's decision, 2 Dec 2026 (his example: limit sell at 100, buyers at 100.10 -> 100.08;
                                     # buyers at 100 -> 100; buyers at 99.98 -> no fill): a limit order the market has reached
                                     # carries the market slippage on the book price, but is never filled worse than its limit.
-                                    fill_at, _sl = self.slip(db, db.get(User, o.user_id), ins, o.side, fill_at, limit=o.limit_price)
-                                    note += _sl
+                                    # 4 Dec 2026: the fair price first. A limit the fair price has left is not filled on the
+                                    # old book price: the order keeps waiting, as it would on the exchange.
+                                    _lu = db.get(User, o.user_id)
+                                    _fa, _fv = self.fair_fill(db, _lu, ins, o.side, fill_at)
+                                    if _fv and (_fa > o.limit_price if o.side == "BUY" else _fa < o.limit_price):
+                                        continue
+                                    fill_at, _sl = self.slip(db, _lu, ins, o.side, _fa, limit=o.limit_price)
+                                    note += _fv + _sl
                                 except EngineError:
                                     continue       # depth at our price already taken — keep waiting
                                 if _f < o.qty:
@@ -2157,9 +2314,10 @@ class Engine:
         slippage shows its fill price only — not the book prices it was matched against, nor the slippage line.
         The full note stays on the order for the owner's panel. Nothing is replaced by other figures."""
         r = reason or ""
-        if "market slippage" not in r:
+        cut = [r.index(m) for m in ("fair price:", "market slippage") if m in r]
+        if not cut:
             return reason
-        r = r.split("market slippage")[0].rstrip("; ").strip()
+        r = r[:min(cut)].rstrip("; ").strip()
         if r.startswith("matched vs book"):
             r = r.split("; ", 1)[1] if "; " in r else ""
         return r or None

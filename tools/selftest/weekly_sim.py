@@ -2778,6 +2778,21 @@ engine._consumed.clear(); run(engine._process_pending(FF, 1001.4)); db.expire_al
 ok("fair price: a protective stop in a market that moves together is filled at the book price as before", _ss.status == "FILLED" and near(_ss.fill_price, 1001.3, 0.001) and _fq(FF) == 0, f"{_ss.status} {_ss.fill_price} {_ss.reason}")
 feed._refcount.pop(FF, None); engine.fair_sample()
 
+# ==== 5 Dec 2026: the exchange-lag rule also holds for an order that rests ==================================================
+_set(db, "max_exchange_lag_sec", "3"); db.commit()
+feed.set(FIX, 26350.0); feed.prices[FIX]["ts"] = time.time(); feed.prices[FIX]["lag"] = 8.0       # this price arrived 8 s behind the exchange
+_ll = engine.place_order(db, users["fair"], FIX, "BUY", 1, order_type="LIMIT", limit_price=26400.0); stamp()
+engine._consumed.clear(); run(engine._process_pending(FIX, 26350.0)); db.expire_all(); db.refresh(_ll)
+ok("exchange lag: a limit buy placed through the market is NOT filled on a price that arrived 8 s behind the exchange: it waits", _ll.status == "OPEN" and _fq(FIX) == 0, f"{_ll.status} {_ll.fill_price}")
+feed.set(FIX, 26380.0); feed.prices[FIX]["ts"] = time.time(); feed.prices[FIX].pop("lag", None)       # a price on time: the market is higher
+engine._consumed.clear(); run(engine._process_pending(FIX, 26380.0)); db.expire_all(); db.refresh(_ll)
+ok("exchange lag: the same order fills on the next price that is on time, at that price", _ll.status == "FILLED" and _ll.fill_price >= 26380.0 - 0.01 and _fq(FIX) == 75, f"{_ll.status} {_ll.fill_price}")
+feed.prices[FIX]["lag"] = 8.0
+_lx = engine.place_order(db, users["fair"], FIX, "SELL", 1, order_type="LIMIT", limit_price=26300.0); stamp()
+engine._consumed.clear(); run(engine._process_pending(FIX, 26380.0)); db.expire_all(); db.refresh(_lx)
+ok("exchange lag: an order that only closes the position is never held back by a late price", _lx.status == "FILLED" and _fq(FIX) == 0, f"{_lx.status} {_lx.fill_price}")
+feed.prices[FIX].pop("lag", None); _set(db, "max_exchange_lag_sec", "0"); db.commit()
+
 if __name__ == "__main__":
     print(f"\nWEEKLY SIMULATION: {checks['pass']} passed, {checks['fail']} failed")
     sys.exit(1 if checks["fail"] else 0)

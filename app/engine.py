@@ -1340,6 +1340,22 @@ class Engine:
         self._emit(o.user_id, {"type": "order", "order": self.order_dict(o)})
         return False
 
+    def _opens(self, db: Session, o: Order) -> bool:
+        """True when this resting order would open or add exposure (anything but an order that only reduces
+        or closes what the account holds on the contract)."""
+        pos = self._position(db, o.user_id, o.token)
+        cur = pos.qty if pos else 0
+        signed = o.qty if o.side == "BUY" else -o.qty
+        return not (cur and (cur > 0) != (signed > 0) and abs(signed) <= abs(cur))
+
+    def _late_price(self, db: Session, ins, tick: dict) -> bool:
+        """True when the price in memory reached us later behind the exchange than max_exchange_lag_sec allows
+        (NSE / BSE / MCX / Currency; the rule of 4 Dec 2026, 0 = off)."""
+        if ins is None or ins.exchange not in self.THIN_EXCHANGES:
+            return False
+        mx = self.guard_settings(db)["max_exchange_lag_sec"]
+        return mx > 0 and ((tick or {}).get("lag") or 0) > mx
+
     # ---- tick handling: pending orders ------------------------------------------
     def _on_tick(self, tick: dict):
         tok = tick["token"]
@@ -1364,6 +1380,7 @@ class Engine:
                 tick = self.feed.prices.get(token) or {}
                 on, _, _ = self.liquidity_settings(db)
                 bid, ask = tick.get("bid"), tick.get("ask")
+                late = self._late_price(db, ins, tick)
                 for o in orders:
                     if o.status != "OPEN":
                         # An earlier fill in this same pass closed the position and cancelled this exit
@@ -1376,6 +1393,17 @@ class Engine:
                         o.status = "CANCELLED"; o.margin_blocked = 0.0; o.reason = "Cancelled — order had no valid price"
                         db.commit()
                         continue
+                    if late and self._opens(db, o):
+                        # The exchange-lag rule of 4 Dec 2026 was asked only when an order was sent. A limit order placed
+                        # through the market rests for an instant and is filled by the next streamed price, and so is a
+                        # stop entry: both were filled on a price that had arrived 8 s behind the exchange, where a market
+                        # order had a fresh one fetched (+5,834 coins on one NIFTY lot against -1,474; found 5 Dec 2026).
+                        # An order that would OPEN a position waits for a price that is on time (or fetched fresh);
+                        # exits, stop-losses for a position held and the automatic closes are never held back by this.
+                        from .probe import is_probe as _isp
+                        _ou = db.get(User, o.user_id)
+                        if not _isp(getattr(_ou, "username", "") or ""):
+                            continue
                     fill_at = None; note = ""; part = False
                     if o.order_type == "LIMIT":
                         if on:

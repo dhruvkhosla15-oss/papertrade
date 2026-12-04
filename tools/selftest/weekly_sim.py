@@ -2698,6 +2698,25 @@ for _i in range(240):
     feed.instruments.pop(_ft0 + _i, None); engine._fair_ut.pop(_ft0 + _i, None)
 # ==== end of the fair-price block ===========================================================================================
 
+# ==== 5 Dec 2026: the Forex conversion rates are saved without holding up a fill ===========================================
+# Once a minute the rates were written through a database connection of their own from wherever a Forex / Global
+# position was valued, also in the middle of a fill that was already writing the books: the site then answered nobody
+# for 30 seconds. Here: the books are being written (a line added and not yet committed), a rate is remembered.
+from app.feed.ctrader import CTraderForex as _CTF
+from app.db import AdminLog as _AL
+import json as _json
+_fxo = object.__new__(_CTF); _fxo._inr_mem = {"USD": 84.0}; _fxo._inr_mem_saved = 0
+db.commit()
+db.add(_AL(admin_id=0, admin_name="sim", action="books being written")); db.flush()          # this session now holds the write
+_t0 = time.perf_counter(); _fxo._remember_rate("USD", 85.25); _took = time.perf_counter() - _t0
+db.commit()
+_sv = getattr(_fxo, "_inr_saver", None)
+if _sv is not None:
+    _sv.join(40)
+db.expire_all()
+ok("forex rates: remembering a conversion rate while the books are being written returns at once (it held the whole site up for 30 seconds), and the rate is saved for after a restart once the write is done",
+   _took < 2.0 and _json.loads(D.get_setting(db, "fx_inr_rates") or "{}").get("USD") == 85.25, f"took {_took:.1f}s, saved {D.get_setting(db, 'fx_inr_rates')}")
+
 if __name__ == "__main__":
     print(f"\nWEEKLY SIMULATION: {checks['pass']} passed, {checks['fail']} failed")
     sys.exit(1 if checks["fail"] else 0)

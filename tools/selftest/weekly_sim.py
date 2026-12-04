@@ -2745,6 +2745,27 @@ for _ in range(engine.FAIR_WARM + 3):
 _spot(1003.0)
 ok("fair price (late stock): with the stock's price on time the fair price is used (1,005.11 for a book of 1,002.10)",
    near(engine.fair_fill(db, users["fair"], feed.instruments[FF], "BUY", 1002.1)[0], 1003.0 * 1.0021, 0.02))
+# a limit order that waits for the fair price must not take the standing book away from others
+mk_user("fair2", 9_000_000)
+_spot(1003.0); _book(FF, 1001.9, 1002.1); feed.prices[FF]["asks"] = [(1002.1, 1000, 1)]      # ONE lot on offer, and the book stands still
+engine._consumed.clear()
+_lw = engine.place_order(db, users["fair"], FF, "BUY", 1, order_type="LIMIT", limit_price=1002.1); stamp()
+for _ in range(3):
+    run(engine._process_pending(FF, 1002.0))
+db.expire_all(); db.refresh(_lw)
+_took = sum(((engine._consumed.get(FF) or {}).get("asks") or {}).values())
+try:
+    _o2 = engine.place_order(db, users["fair2"], FF, "BUY", 1); _e2 = ""
+except EngineError as _e:
+    db.rollback(); _o2 = None; _e2 = str(_e)
+stamp()
+ok("fair price: a limit order that waits because the fair price has left its limit takes nothing out of the book: the one lot on offer is still there for the next buyer",
+   _lw.status == "OPEN" and _took == 0 and _o2 is not None and _o2.status == "FILLED", f"{_lw.status} set aside {_took} next buyer: {_e2 or (_o2 and _o2.status)}")
+engine.cancel_order(db, users["fair"], _lw.id); stamp()
+_spot(1000.0); _book(FF, 1001.9, 1002.1)
+if _o2 is not None and _o2.status == "FILLED":
+    trade("fair2", FF, "SELL", 1)
+_spot(1003.0)
 feed.prices[FS]["lag"] = 9.0
 ok("fair price (late stock): a stock price that arrived 9 s behind the exchange is not used: the book price stands (a buyer was filled 0.39% above the book on it)",
    engine.fair_fill(db, users["fair"], feed.instruments[FF], "BUY", 1002.1) == (1002.1, ""))

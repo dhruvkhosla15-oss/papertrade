@@ -1460,6 +1460,11 @@ class Engine:
                                     _lu = db.get(User, o.user_id)
                                     _fa, _fv = self.fair_fill(db, _lu, ins, o.side, fill_at)
                                     if _fv and (_fa > o.limit_price if o.side == "BUY" else _fa < o.limit_price):
+                                        # Nothing is filled, so what book_fill has just set aside for this order goes back
+                                        # to the book. It did not (found 5 Dec 2026): on every price of the contract the
+                                        # waiting order took its lots out of a standing book again, and the next buyer was
+                                        # told "the offers on the screen have already been taken" or was filled further up.
+                                        self._release_take()
                                         continue
                                     fill_at, _sl = self.slip(db, _lu, ins, o.side, _fa, limit=o.limit_price)
                                     note += _fv + _sl

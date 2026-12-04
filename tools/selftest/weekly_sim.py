@@ -2718,9 +2718,9 @@ ok("forex rates: remembering a conversion rate while the books are being written
    _took < 2.0 and _json.loads(D.get_setting(db, "fx_inr_rates") or "{}").get("USD") == 85.25, f"took {_took:.1f}s, saved {D.get_setting(db, 'fx_inr_rates')}")
 
 # ==== 5 Dec 2026: the fair price and a late stock price; a limit that waits for the fair price ==========================
-# The late-price rule of 4 Dec (max_exchange_lag_sec) was asked only when an order was sent: a limit priced through the late
-# book rested for half a second and was filled by the stream's next late price (18,000 coins a NIFTY lot with the exchange 1%
-# higher); a resting stop and target were filled on the late book too. And the fair price took the stock's price however late.
+# The fair price took the stock's price however late it had arrived; and a limit order waiting for the fair price
+# kept the lots the matching had set aside for it.
+_set(db, "max_exchange_lag_sec", "3"); db.commit()
 # the fair price and a stock price that arrived late
 feed._refcount[FF] = 1
 _spot(1000.0); _book(FF, 1001.9, 1002.1)

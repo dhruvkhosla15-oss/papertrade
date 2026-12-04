@@ -2050,11 +2050,21 @@ class Probe:
                 mv_bad = []; mv_n = 0
                 _s5 = max(datetime.utcnow() - _tdw(days=5), datetime(2026, 12, 4))
                 _names = {u.id: u.username for u in users}
+                # Two reads for the whole five days, matched in memory (release review, 5 Dec 2026): one read per order
+                # would hold every screen up while this ran on a big book.
+                import bisect as _bs5
+                _tby = {}
+                for t_ in db.query(Trade).filter(Trade.created_at > _s5 - _tdw(seconds=5)).all():
+                    _tby.setdefault(t_.order_id, []).append(t_)
+                _lby = {}
+                for l_ in db.query(Ledger).filter(Ledger.kind == "COMMISSION", Ledger.created_at > _s5 - _tdw(seconds=5)).order_by(Ledger.created_at).all():
+                    _lby.setdefault(l_.user_id, ([], []))
+                    _lby[l_.user_id][0].append(l_.created_at); _lby[l_.user_id][1].append(l_.note or "")
                 for o in db.query(Order).filter(Order.status == "FILLED", Order.created_at > _s5).all():
                     r_ = o.reason or ""
                     if o.user_id not in _names or o.fill_price is None or ("market slippage" not in r_ and "fair price:" not in r_):
                         continue
-                    ts_ = db.query(Trade).filter_by(order_id=o.id).all()
+                    ts_ = _tby.get(o.id) or []
                     if len(ts_) != 1:
                         continue
                     t_ = ts_[0]; mv_n += 1; why = ""
@@ -2063,12 +2073,18 @@ class Probe:
                     m_ = _re5.findall(r"(?:market slippage [\d.]+%:|fair price: book) \d+\.\d{2,4} → (\d+\.\d{2,4})", r_)
                     if not why and m_ and abs(float(m_[-1]) - o.fill_price) > (0.0051 if len(m_[-1].split(".")[1]) == 2 else 0.000051):
                         why = f"the owner's note ends at {m_[-1]}, order filled at {o.fill_price}"
-                    if not why:
-                        for l_ in db.query(Ledger).filter(Ledger.user_id == o.user_id, Ledger.kind == "COMMISSION",
-                                                          Ledger.created_at > t_.created_at - _tdw(seconds=3), Ledger.created_at < t_.created_at + _tdw(seconds=3)).all():
-                            k_ = _re5.search(_re5.escape(f"on {t_.side} {t_.qty} {t_.symbol} @ ") + r"([\d.]+)", l_.note or "")
-                            if k_ and "Auto square-off" not in (l_.note or "") and abs(float(k_.group(1)) - o.fill_price) > 0.00051:
-                                why = f"the ledger line says @ {k_.group(1)}, order filled at {o.fill_price}"
+                    if not why and o.user_id in _lby:
+                        # Every commission line of this user within 3 s that names this side, size and contract. Two like
+                        # fills a second apart at different prices each have their own line: the fill is right when ANY
+                        # of them names its price, wrong only when lines are found and none does.
+                        _lt, _ln = _lby[o.user_id]; _pat = _re5.escape(f"on {t_.side} {t_.qty} {t_.symbol} @ ") + r"([\d.]+)"
+                        _got = []
+                        for i_ in range(_bs5.bisect_left(_lt, t_.created_at - _tdw(seconds=3)), _bs5.bisect_right(_lt, t_.created_at + _tdw(seconds=3))):
+                            k_ = _re5.search(_pat, _ln[i_])
+                            if k_ and "Auto square-off" not in _ln[i_]:
+                                _got.append(k_.group(1).rstrip("."))
+                        if _got and not any(abs(float(g_) - o.fill_price) <= 0.00051 for g_ in _got if g_):
+                            why = f"the ledger line says @ {_got[0]}, order filled at {o.fill_price}"
                     if why:
                         mv_bad.append(f"{_names[o.user_id]} {o.symbol}: {why}")
                 self.ok("a fill moved by the market slippage or the fair-price step stands at one price: order, trade, owner's note and ledger line", not mv_bad,
@@ -2502,6 +2518,8 @@ class Probe:
                     continue                      # streamed for less than two minutes, or the session has only just opened
                 if now - ((feed.prices.get(tok) or {}).get("ts") or 0) > 5:
                     continue                      # the future itself has sent nothing lately: a quiet contract or a silent feed, not this rule
+                if eng._fair_late(feed.prices.get(tok)) or eng._fair_late(feed.prices.get(eng._fair_underlying(ins))):
+                    continue                      # prices arriving late from the exchange: the rule stands aside by design, a late feed is not this fault
                 seen += 1
                 if eng.fair_price(db, ins, "BUY") is not None and eng.fair_price(db, ins, "SELL") is not None:
                     armed += 1

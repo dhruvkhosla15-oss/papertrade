@@ -4096,3 +4096,4 @@ confirm first.
   Gate on the final code: run.sh 348/0 x2, masters 92/0 x2, timing 19/0 x2, guard 54/0 x2, weekly 6961/0
   (20 new fair-price and slippage checks), screens 33/0, site 333/0.
 - 4 Dec 14:05 IST, owner: 'Yes match zerodha' — from 7 Dec 2026 intraday NSE / BSE F&O positions are squared off at 3:26 pm (every contract, also an index contract expiring that day; before: 3:35 pm, 3:20 pm for the expiring index contract). No new intraday order from 3:26 pm. Order sheet says 3:26 pm. Other segments and days before 7 Dec unchanged. Weekly sim 6962/0. Branch sq326; to be released after 11:50 pm tonight once the gate has passed.
+- 4 Dec ~14:40 IST: owner: 'you can release before 11:52, just make sure no issues in rerun'. Gate: run.sh 348/0 x2, masters 92/0 x2, timing 19/0 x2, guard 54/0 x2, weekly 6962/0, screens 33/0, site 333/0 (rerun after removing the provider's name from a page comment and updating the ticket test). Released sq326.

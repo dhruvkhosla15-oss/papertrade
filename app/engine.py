@@ -78,6 +78,7 @@ class Engine:
         self._basis = {}                  # future token -> its usual gap to the underlying (see fair_sample)
         self._late_busy = set(); self._late_at = {}; self._late_pool = None   # fresh price for resting orders (see _late_for_resting)
         self._fair_ut = {}; self._fair_pins = set(); self._fair_pre = set(); self._fair_pinned_at = 0.0
+        self._fair_lag_max = 3.0; self._fair_lag_at = 0.0     # max_exchange_lag_sec as last read (fair_sample has no database session of its own)
         self._exp_avg = {}                # (underlying token, expiry day) -> {"v": 3:00-3:30 pm average or None, "first", "last"}
         self._pins = set()                # contracts kept streaming because a position or a resting order needs their price
 
@@ -457,6 +458,15 @@ class Engine:
                 self._fair_prepin()
             except Exception:
                 log.exception("fair price: pinning")
+        if now - self._fair_lag_at > 30:
+            self._fair_lag_at = now
+            _db = SessionLocal()
+            try:
+                self._fair_lag_max = self.guard_settings(_db)["max_exchange_lag_sec"]
+            except Exception:
+                pass
+            finally:
+                _db.close()
         want = set()
         for tok in list(self.feed._refcount):
             ins = self.feed.instruments.get(tok)
@@ -471,6 +481,8 @@ class Engine:
                 continue
             if now - (st.get("ts") or 0) > self.FAIR_SPOT_AGE or not self.market_open(ins.exchange):
                 continue
+            if self._fair_late(ft) or self._fair_late(st):
+                continue                       # a price that reached us late says nothing about the gap of this moment
             spot = st["ltp"]
             a, b = (ft["ask"] - spot) / spot, (ft["bid"] - spot) / spot
             if abs(a) > self.FAIR_MAX_PCT / 100 or abs(b) > self.FAIR_MAX_PCT / 100 or a < b:
@@ -518,6 +530,14 @@ class Engine:
             except Exception:
                 log.exception("fair price sample")
 
+    def _fair_late(self, tick, mx: float = None) -> bool:
+        """True for a price that reached us more than max_exchange_lag_sec behind the exchange (found 5 Dec 2026).
+        The stock's price was used for the fair price however late it had arrived: with the future's book on time
+        and the stock's price 10 s behind, a buyer was filled 0.39% ABOVE the book (1,285.88 for an offer of
+        1,280.85) on a price the stock had already left. Such a price is not used: the book price stands."""
+        mx = self._fair_lag_max if mx is None else mx
+        return mx > 0 and ((tick or {}).get("lag") or 0) > mx
+
     def fair_price(self, db: Session, ins, side: str):
         """The future's fair price for this side at this moment, or None when it cannot be said (no underlying
         quote, the usual gap not yet known, the underlying's price too old, the rule switched off)."""
@@ -528,7 +548,8 @@ class Engine:
         rec, st = self._basis.get(ins.token), self.feed.prices.get(ut)
         now = time.time()
         if not rec or rec["n"] < self.FAIR_WARM or now - rec["t"] > 120 or not st or not st.get("ltp") \
-                or now - (st.get("ts") or 0) > self.FAIR_SPOT_AGE:
+                or now - (st.get("ts") or 0) > self.FAIR_SPOT_AGE \
+                or self._fair_late(st, self.guard_settings(db)["max_exchange_lag_sec"]):
             return None
         return st["ltp"] * (1 + (rec["a"] if side == "BUY" else rec["b"]))
 

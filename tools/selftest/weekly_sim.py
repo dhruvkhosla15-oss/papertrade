@@ -2736,6 +2736,21 @@ ok("late price: with the rule set to 0 by the owner a late price fills a resting
 _set(db, "max_exchange_lag_sec", "3"); db.commit()
 _ibook(26612.0, 26614.0); trade("fair", FIX, "SELL", 1)
 feed.refresh_quote = _rq0; feed._refcount.pop(FIX, None)
+# the fair price and a stock price that arrived late
+feed._refcount[FF] = 1
+_spot(1000.0); _book(FF, 1001.9, 1002.1)
+engine._basis.pop(FF, None); engine._fair_lag_at = 0.0
+for _ in range(engine.FAIR_WARM + 3):
+    _spot(1000.0); _book(FF, 1001.9, 1002.1); engine.fair_sample()
+_spot(1003.0)
+ok("fair price (late stock): with the stock's price on time the fair price is used (1,005.11 for a book of 1,002.10)",
+   near(engine.fair_fill(db, users["fair"], feed.instruments[FF], "BUY", 1002.1)[0], 1003.0 * 1.0021, 0.02))
+feed.prices[FS]["lag"] = 9.0
+ok("fair price (late stock): a stock price that arrived 9 s behind the exchange is not used: the book price stands (a buyer was filled 0.39% above the book on it)",
+   engine.fair_fill(db, users["fair"], feed.instruments[FF], "BUY", 1002.1) == (1002.1, ""))
+_b0 = dict(engine._basis[FF]); engine.fair_sample()
+ok("fair price (late stock): ...and it does not move the remembered gap", engine._basis[FF]["a"] == _b0["a"] and engine._basis[FF]["n"] == _b0["n"], f"{_b0} {engine._basis[FF]}")
+feed.prices[FS].pop("lag", None); feed._refcount.pop(FF, None); engine.fair_sample()
 # ==== end of the late-price block ===========================================================================================
 
 if __name__ == "__main__":

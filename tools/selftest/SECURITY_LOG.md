@@ -4064,3 +4064,22 @@ guard 48/0 x2, timing 9/0 x2, weekly 6910/0 (12 new timing checks), screens 33/0
 NOT yet checked on live: that the broker's history answers for index and stock cash tokens (Chrome was not
 reachable). To do before Mon 7 Dec via /api/admin/expiry-average. First expiry under the new rule: Tue 8 Dec.
 - 3 Dec ~11:20 IST: owner said 'Now' to the audit's held fixes. Released security-fix/2026-12-03 (4 commits: thin-futures rule on resting fills; no new intraday position from the square-off time; Exit closes what is left; Currency intraday as before + average from the complete half hour) and security-fix/2026-12-02 (flip cancels old exits; margin call cancels exits only once closed). Gate on the combined code: weekly 6937/0, run.sh 338/0 x2, masters 92/0 x2, guard 51/0 x2, timing 12/0 x2, screens 33/0, site 331/0. Live checks before: index average works with the real broker (NIFTY 25,600.72, SENSEX 83,439.10 for 2 Dec); stock average empty this week as expected (cash continuous session ends 3:15 pm until 4 Dec) - to check Mon 7 Dec after 3:31 pm.
+
+## 4 Dec 2026 — prices still behind the exchange in fast markets (owner: "he is still winning scalping")
+AKKJI on 4 Dec: 27 closes, 16 won, +58,020 before commission. All rules applied (market orders, slippage, 60 s
+hold). But against the exchange's minute records our book was 7-10 s or more behind in fast moves: 09:25
+PATANJALI bought at ask 408.00 (bid shown 407.40 for 9 s) while that minute never traded below 408.45; 10:03 DLF
+sold at bid 788.35, minute high 788.00; 10:13 LICHSGFIN bought 616.5 while running to 622. His entries: price
+moved his way in 21 of 24 one minute later (+0.28%), and it had already been moving his way before (20 of 24).
+Cause not yet proven (no server-side timing existed). A streamed price was stamped when the event loop got
+round to it, so a price that waited in the queue or left the exchange late looked new to the 3-second rule.
+Released now (owner: "make sure such cheating stops"):
+- a streamed price is stamped with its arrival; it carries its delay against the exchange's timestamp ("lag");
+- only the newest price per contract waits for the event loop (no queue can build);
+- order guard: a price that arrived more than max_exchange_lag_sec (3 s, owner setting, 0 = off) behind the
+  exchange is not filled on: a fresh one is fetched;
+- owner's note on a slipped fill now says how old the price was, how late it arrived, or "fetched fresh";
+- GET /api/admin/feed-lag: wait inside the server and delay against the exchange, minute by minute.
+Gate: run.sh 348/0 x2, masters 92/0 x2, timing 19/0 x2, guard 54/0 x2, weekly 6941/0, screens 33/0, site 333/0.
+Owner's idea (longer wait; reject when the price moves against the house during it): NOT built, he wants to
+confirm first.

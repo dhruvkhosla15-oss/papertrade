@@ -364,7 +364,10 @@ class Engine:
              "fut_max_spread_pct": ("PT_FUT_MAX_SPREAD_PCT", 0.15, 0.0, 5.0),  # new futures position: widest buy/sell gap
              "fut_max_trade_age_sec": ("PT_FUT_MAX_TRADE_AGE_SEC", 120.0, 0.0, 3600.0),   # ... and last trade at most this old
              "market_slippage_pct": ("PT_MARKET_SLIPPAGE_PCT", 0.02, 0.0, 1.0),   # market fills: this much worse than the book
-             "min_hold_sec": ("PT_MIN_HOLD_SEC", 60.0, 0.0, 3600.0)}   # a position cannot be reduced or closed sooner than this
+             "min_hold_sec": ("PT_MIN_HOLD_SEC", 60.0, 0.0, 3600.0),   # a position cannot be reduced or closed sooner than this
+             # a streamed price that reached us more than this long after the exchange stamped it is not filled on:
+             # a fresh one is fetched first (4 Dec 2026). 0 = off.
+             "max_exchange_lag_sec": ("PT_MAX_EXCHANGE_LAG_SEC", 3.0, 0.0, 60.0)}
 
     def hold_left(self, db: Session, user, token: int, cur: int):
         """Minimum holding time (owner's decision, 2 Dec 2026): a position may be reduced or closed by its user only
@@ -919,6 +922,15 @@ class Engine:
                 order.qty = filled; order.lots = filled // ins.lot_size
             px, _sl = self.slip(db, user, ins, side, px)
             note = (note or "") + _sl
+            if _sl:
+                # owner's panel only (a user never sees anything after the slippage mark): how old the price was
+                _tk = self.feed.prices.get(ins.token) or {}
+                if _tk.get("ts"):
+                    note += f"; price {max(0.0, time.time() - _tk['ts']):.1f}s old"
+                    if _tk.get("src") == "fetched":
+                        note += ", fetched fresh"
+                    elif _tk.get("lag") is not None:
+                        note += f", {_tk['lag']:.1f}s behind the exchange on arrival"
             self._fill(db, user, order, px)
             if note and order.status == "FILLED":
                 order.reason = note

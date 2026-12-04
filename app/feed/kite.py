@@ -401,13 +401,92 @@ class KiteFeed(PriceFeed):
             t["volume_traded"] = q["volume"]
         if q.get("oi") is not None:
             t["oi"] = q["oi"]
-        return self._parse_ticks([t])[0]
+        d = self._parse_ticks([t])[0]
+        d["src"] = "fetched"
+        return d
+
+    # ---- hand-over of streamed prices (4 Dec 2026) ----------------------------------------------------------
+    # A trader was still buying at prices 7 to 10 seconds behind the exchange in fast markets. A price used to be
+    # stamped with the moment the server got round to it, so one that had waited in the queue (or had left the
+    # exchange late) looked new, and the 3-second fresh-price rule let it through. Now:
+    #   * a price carries the moment it REACHED us ("ts") and how late it was against the exchange's own clock
+    #     ("lag", seconds), so its age is its real age;
+    #   * only the newest price of each contract waits for the event loop: a queue can no longer build up;
+    #   * both delays are recorded minute by minute for the owner (lag_report).
+    _tk_mu = threading.Lock()
+    _tk_latest: dict = {}
+    _tk_scheduled = False
+    _lag_minutes: dict = {}        # "HH:MM" (India time) -> [prices, sum loop wait, max loop wait, timed, sum lag, max lag, lag over 3 s]
+    _lag_recent = None             # last few thousand (time, loop wait, lag)
 
     def _on_ticks(self, ws, ticks):
-        # runs in ticker thread; hand to asyncio loop
+        # runs in the ticker thread
+        rx = time.time()
         out = self._parse_ticks(ticks)
-        if self.loop:
-            self.loop.call_soon_threadsafe(lambda: [self._publish(d) for d in out])
+        if not self.loop:
+            return
+        with self._tk_mu:
+            for d in out:
+                d["ts"] = rx
+                if d.get("xts"):
+                    d["lag"] = round(max(0.0, rx - d["xts"]), 2)
+                KiteFeed._tk_latest[d["token"]] = d
+            if KiteFeed._tk_scheduled:
+                return
+            KiteFeed._tk_scheduled = True
+        self.loop.call_soon_threadsafe(self._drain_ticks)
+
+    def _drain_ticks(self):
+        # runs on the event loop
+        with self._tk_mu:
+            batch = list(KiteFeed._tk_latest.values())
+            KiteFeed._tk_latest = {}
+            KiteFeed._tk_scheduled = False
+        now = time.time()
+        try:
+            self._lag_note(now, batch)
+        except Exception:
+            pass
+        for d in batch:
+            self._publish(d)
+
+    def _lag_note(self, now: float, batch):
+        from collections import deque
+        if KiteFeed._lag_recent is None:
+            KiteFeed._lag_recent = deque(maxlen=6000)
+        key = (datetime.utcfromtimestamp(now) + timedelta(hours=5, minutes=30)).strftime("%d %b %H:%M")
+        m = KiteFeed._lag_minutes.get(key)
+        if m is None:
+            m = KiteFeed._lag_minutes[key] = [0, 0.0, 0.0, 0, 0.0, 0.0, 0]
+            if len(KiteFeed._lag_minutes) > 1500:
+                for k in list(KiteFeed._lag_minutes)[:300]:
+                    KiteFeed._lag_minutes.pop(k, None)
+        for d in batch:
+            wait = max(0.0, now - d["ts"]); lag = d.get("lag")
+            m[0] += 1; m[1] += wait; m[2] = max(m[2], wait)
+            if lag is not None and lag < 3600:
+                m[3] += 1; m[4] += lag; m[5] = max(m[5], lag); m[6] += lag > 3
+            KiteFeed._lag_recent.append((now, wait, lag))
+
+    def lag_report(self) -> dict:
+        """For the owner: how late streamed prices are. 'wait' = seconds a price waited inside this server before
+        it was used; 'lag' = seconds between the exchange's own timestamp and the price reaching this server."""
+        now = time.time()
+        rec = [r for r in (KiteFeed._lag_recent or []) if now - r[0] <= 60]
+
+        def pct(v, p):
+            v = sorted(v)
+            return round(v[min(len(v) - 1, int(len(v) * p))], 2) if v else None
+        waits = [r[1] for r in rec]; lags = [r[2] for r in rec if r[2] is not None and r[2] < 3600]
+        rows = [{"minute": k, "prices": m[0], "wait_avg": round(m[1] / m[0], 2) if m[0] else None, "wait_max": round(m[2], 2),
+                 "lag_avg": round(m[4] / m[3], 2) if m[3] else None, "lag_max": round(m[5], 2),
+                 "lag_over_3s_pct": round(100.0 * m[6] / m[3], 1) if m[3] else None} for k, m in KiteFeed._lag_minutes.items()]
+        return {"subscribed": len(self._refcount),
+                "last_minute": {"prices": len(rec), "wait_p50": pct(waits, 0.5), "wait_p99": pct(waits, 0.99), "wait_max": pct(waits, 1.0),
+                                "lag_p50": pct(lags, 0.5), "lag_p90": pct(lags, 0.9), "lag_p99": pct(lags, 0.99)},
+                "worst_wait": sorted(rows, key=lambda r: -r["wait_max"])[:12],
+                "worst_lag": sorted([r for r in rows if r["lag_avg"] is not None], key=lambda r: -r["lag_avg"])[:12],
+                "latest": rows[-15:]}
 
     def _parse_ticks(self, ticks):
         out = []
@@ -440,6 +519,12 @@ class KiteFeed(PriceFeed):
             if ltt:
                 try:
                     d["ltt"] = ltt.timestamp() if hasattr(ltt, "timestamp") else None
+                except Exception:
+                    pass
+            xt = t.get("exchange_timestamp")       # the exchange's own clock on this update (streamed prices only)
+            if xt is not None and hasattr(xt, "timestamp"):
+                try:
+                    d["xts"] = xt.timestamp()
                 except Exception:
                     pass
             out.append(d)

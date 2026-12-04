@@ -98,5 +98,37 @@ ok("fresh price with the broker not answering: six waiting orders are all told a
    and "run_in_executor(_fresh_pool, feed.refresh_quote, token)" in _main and "run_in_executor(None, feed.refresh_quote" not in _main
    and "run_in_executor(_chart_pool, feed.candles, token, interval)" in _main and "run_in_executor(None, feed.candles" not in _main,
    f"{len(_got)} answered in {_took:.1f} s with {len(_calls) - 1} broker requests; afterwards {_after}")
+# ---- hand-over of streamed prices (4 Dec 2026): real arrival time, delay against the exchange, no queue ----
+import time as _time
+from datetime import datetime as _dt
+
+
+class _Loop:
+    def __init__(self): self.calls = []
+    def call_soon_threadsafe(self, fn): self.calls.append(fn)
+
+
+f.loop = _Loop(); seen = []
+f._publish = lambda d: seen.append(d)
+f._refcount = {}
+mk = lambda tok, px, late: {"instrument_token": tok, "last_price": px, "ohlc": {"close": 100.0}, "depth": {"buy": [{"price": px - 0.1, "quantity": 5, "orders": 1}],
+                            "sell": [{"price": px + 0.1, "quantity": 5, "orders": 1}]}, "exchange_timestamp": _dt.fromtimestamp(_time.time() - late)}
+f._on_ticks(None, [mk(1, 101.0, 0.2), mk(2, 50.0, 9.0)])
+t_rx = _time.time()
+f._on_ticks(None, [mk(1, 102.0, 0.2)]); f._on_ticks(None, [mk(1, 103.0, 0.2)])
+ok("three bursts of prices while the event loop is busy: one hand-over is queued, not three", len(f.loop.calls) == 1, str(len(f.loop.calls)))
+_time.sleep(1.2)                       # the loop gets round to it 1.2 s later
+f.loop.calls[0]()
+by = {d["token"]: d for d in seen}
+ok("only the newest price of each contract is handed on (103, not 101 or 102)", len(seen) == 2 and by[1]["ltp"] == 103.0 and by[2]["ltp"] == 50.0, str([(d["token"], d["ltp"]) for d in seen]))
+ok("a price is stamped with the moment it reached us, not the moment the loop got round to it", all(abs(d["ts"] - t_rx) < 0.3 for d in seen) and _time.time() - by[1]["ts"] > 1.0,
+   str([round(_time.time() - d["ts"], 2) for d in seen]))
+ok("each price carries how far behind the exchange's clock it arrived (0.2 s and 9 s)", abs(by[1]["lag"] - 0.2) < 0.3 and abs(by[2]["lag"] - 9.0) < 0.3, f"{by[1].get('lag')} {by[2].get('lag')}")
+f._on_ticks(None, [mk(1, 104.0, 0.1)])
+ok("after a hand-over the next price queues a new one", len(f.loop.calls) == 2)
+f.loop.calls[1]()
+rep = f.lag_report()
+ok("the owner's delay report counts them: the wait inside the server and the delay against the exchange",
+   rep["last_minute"]["prices"] == 3 and rep["last_minute"]["wait_max"] >= 1.0 and rep["last_minute"]["lag_p99"] >= 8.5 and rep["latest"][-1]["lag_max"] >= 8.5, str(rep["last_minute"]))
 print(f"\nTIMING {sum(res)} passed, {len(res) - sum(res)} failed")
 sys.exit(0 if all(res) else 1)

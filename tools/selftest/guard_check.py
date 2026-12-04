@@ -108,6 +108,23 @@ time.sleep(4.5)
 r, _ = order(u)
 ok("once a fresh price can be had again, orders fill again", r.status_code == 200, r.text[:200])
 
+# ---- a price that arrives late from the exchange (4 Dec 2026) ----
+own.post("/api/admin/test/stale", params={"token": T, "no_quote": False, "stop": False})
+time.sleep(4.5)
+f0 = own.post("/api/admin/test/stale", params={"token": T, "late": 8}).json()["fetched"]
+time.sleep(1.5)
+r, _ = order(u)
+f1 = own.post("/api/admin/test/stale", params={"token": T, "late": 8}).json()["fetched"]
+ok("a streamed price that left the exchange 8 seconds ago is not filled on, although it has only just arrived: a fresh one is fetched first",
+   r.status_code == 200 and r.json()["order"]["status"] == "FILLED" and f1 == f0 + 1, f"{r.text[:200]} fetched {f0}->{f1}")
+settings(own, max_exchange_lag_sec=0)
+time.sleep(2.5)
+r, _ = order(u, side="SELL")
+f2 = own.post("/api/admin/test/stale", params={"token": T, "late": 0}).json()["fetched"]
+ok("...and with that rule set to 0 by the owner the late price is used as before", r.status_code == 200 and f2 == f1, f"fetched {f1}->{f2}")
+settings(own, max_exchange_lag_sec=3)
+time.sleep(1.5)
+
 # ---- thin futures: new positions only ----
 settings(own, fut_max_spread_pct=0.0001)
 time.sleep(1.1)

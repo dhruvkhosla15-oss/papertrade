@@ -172,6 +172,7 @@ class MockFeed(PriceFeed):
     def expiry_average(self, token, day):
         return self.expiry_avg.get(token)
 
+    late: dict = {}        # tests: token -> seconds its streamed price is behind the exchange when it arrives
     no_quote = set()       # tests: contracts the source cannot quote fresh
     stale = set()          # tests: contracts whose stream has stopped (no new price until a fresh quote is asked for)
 
@@ -180,6 +181,9 @@ class MockFeed(PriceFeed):
         if not p or token in self.no_quote:
             return None
         self.stale.discard(token)
+        if token in self.late:
+            self.late_fetches = getattr(self, "late_fetches", 0) + 1
+            return [{k: v for k, v in dict(p, ts=time.time(), src="fetched").items() if k != "lag"}]
         return [dict(p, ts=time.time())]
 
     def candles(self, token, interval):
@@ -257,6 +261,7 @@ class MockFeed(PriceFeed):
                                "change": round((ltp - close) / close * 100, 2) if close else 0,
                                "volume": prev.get("volume", random.randint(100, 50000)) + random.randint(0, 50),
                                "oi": prev.get("oi", random.randint(1000, 900000)),
+                               **({"lag": self.late[t]} if t in self.late else {}),
                                "bids": bids, "asks": asks, "bid": bids[0][0] if bids else None,
                                "open": round(close * 1.002, 2), "high": round(max(ltp, close) * 1.01, 2), "low": round(min(ltp, close) * 0.99, 2),
                                "tbq": sum(b[1] for b in bids), "tsq": sum(a[1] for a in asks),

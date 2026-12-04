@@ -1288,7 +1288,9 @@ async def _order_guard(db, user: User, token: int):
     if fresh_s <= 0 or ins is None or ins.exchange not in engine.THIN_EXCHANGES or not engine.market_open(ins.exchange):
         return
     age = feed.tick_age(token)
-    if age is None or age <= fresh_s:
+    late = (feed.prices.get(token) or {}).get("lag") or 0     # seconds this price was behind the exchange when it reached us
+    max_late = g["max_exchange_lag_sec"]
+    if age is None or (age <= fresh_s and (max_late <= 0 or late <= max_late)):
         return          # no price at all yet: the order waits for its first one below
     try:
         got = await asyncio.get_event_loop().run_in_executor(_fresh_pool, feed.refresh_quote, token)
@@ -2659,6 +2661,13 @@ def admin_probe(admin: User = Depends(current_admin), db: Session = Depends(get_
     return {"last": last, "history": hist, "runs_at": _probe.RUN_AT, "telegram": _tg_ready()}
 
 
+@app.get("/api/admin/feed-lag")
+def admin_feed_lag(admin: User = Depends(current_admin)):
+    """Owner's view of how late the streamed NSE / BSE / MCX / Currency prices are (4 Dec 2026). Read-only."""
+    rep = getattr(feed, "lag_report", None)
+    return rep() if rep else {"supported": False}
+
+
 @app.get("/api/admin/expiry-average")
 async def admin_expiry_average(name: str, day: str = "", admin: User = Depends(current_admin)):
     """Owner's check of the settlement price rule of 7 Dec 2026: the 3:00-3:30 pm average of an underlying
@@ -2690,12 +2699,20 @@ async def admin_watch(hours: float = 24.0, admin: User = Depends(current_admin))
 
 
 @app.post("/api/admin/test/stale")
-def admin_test_stale(token: int, no_quote: bool = False, admin: User = Depends(current_admin)):
+def admin_test_stale(token: int, no_quote: bool = False, late: float = -1, stop: bool = True, admin: User = Depends(current_admin)):
     """Simulated prices only (the private test copy): stop one contract's stream, as a thin contract's quote
     falls behind on the live feed, to test the order guard. Refused on the live site."""
     if not isinstance(feed, MockFeed):
         raise HTTPException(404, "Not Found")
-    feed.stale.add(token)
+    if late >= 0:
+        # the stream goes on, but every price arrives `late` seconds behind the exchange (0 = on time again)
+        if late > 0:
+            feed.late[token] = late
+        else:
+            feed.late.pop(token, None)
+        return {"ok": True, "fetched": getattr(feed, "late_fetches", 0)}
+    if stop:
+        feed.stale.add(token)
     (feed.no_quote.add if no_quote else feed.no_quote.discard)(token)
     _note("Test only (simulated prices): stopped the price of one contract" + (", no fresh price to be had" if no_quote else ""))
     return {"ok": True}
@@ -3425,7 +3442,8 @@ _SETTING_NAMES = {"commission_pct": "futures commission %", "commission_pct_mcx"
                   "order_delay_sec": "order fill delay (seconds)", "fresh_price_sec": "newest price needed (seconds)",
                   "order_gap_sec": "time between one user's orders (seconds)", "fut_max_spread_pct": "new futures: max buy/sell gap %",
                   "fut_max_trade_age_sec": "new futures: last trade within (seconds)", "market_slippage_pct": "market order slippage %",
-                  "min_hold_sec": "minimum holding time (seconds)"}
+                  "min_hold_sec": "minimum holding time (seconds)",
+                  "max_exchange_lag_sec": "price may arrive this late from the exchange (seconds)"}
 
 
 def _settings_flat(admin, db) -> dict:
@@ -3459,6 +3477,7 @@ class SettingsIn(BaseModel):
     fut_max_trade_age_sec: Optional[float] = None
     market_slippage_pct: Optional[float] = None
     min_hold_sec: Optional[float] = None
+    max_exchange_lag_sec: Optional[float] = None
 
 
 @app.post("/api/admin/settings")

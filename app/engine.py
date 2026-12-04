@@ -78,6 +78,7 @@ class Engine:
         self._basis = {}                  # future token -> its usual gap to the underlying (see fair_sample)
         self._fair_ut = {}; self._fair_pins = set(); self._fair_pre = set(); self._fair_pinned_at = 0.0
         self._fair_lag_max = 3.0; self._fair_lag_at = 0.0     # max_exchange_lag_sec as last read (fair_sample has no database session of its own)
+        self._fair_first = {}             # stock future -> when the sampler first saw it streaming in this session
         self._exp_avg = {}                # (underlying token, expiry day) -> {"v": 3:00-3:30 pm average or None, "first", "last"}
         self._pins = set()                # contracts kept streaming because a position or a resting order needs their price
 
@@ -485,6 +486,10 @@ class Engine:
             if ut is None:
                 continue
             want.add(ut)
+            if self.market_open(ins.exchange):
+                self._fair_first.setdefault(tok, now)
+            else:
+                self._fair_first.pop(tok, None)        # counted again from the next opening
             if ut not in self._fair_pins:
                 continue                       # pinned below; sampled from the next second on
             ft, st = self.feed.prices.get(tok), self.feed.prices.get(ut)
@@ -505,6 +510,8 @@ class Engine:
             k = 1.0 - math.exp(-min(now - rec["t"], 10.0) / self.FAIR_TAU)
             rec["a"] += (a - rec["a"]) * k; rec["b"] += (b - rec["b"]) * k
             rec["n"] += 1; rec["t"] = now
+        for tok in [t for t in self._fair_first if t not in self.feed._refcount]:
+            self._fair_first.pop(tok, None)
         for ut in want - self._fair_pins:
             self.feed.subscribe([ut]); self._fair_pins.add(ut)
         for ut in list(self._fair_pins - want):
@@ -563,6 +570,28 @@ class Engine:
                 or self._fair_late(st, self.guard_settings(db)["max_exchange_lag_sec"]):
             return None
         return st["ltp"] * (1 + (rec["a"] if side == "BUY" else rec["b"]))
+
+    FAIR_WAIT = 30.0          # seconds a new position waits at most for a contract's usual gap to be learnt
+
+    def fair_unknown(self, db: Session, user, ins) -> bool:
+        """True while the fair-price rule is on for this stock future but its usual gap is not known yet: the
+        contract began streaming (or its session opened, or the site started) less than FAIR_WARM samples ago.
+        In those seconds an order fell back to the book price, so the rule could be walked round by ordering a
+        contract nobody had been watching, or right after the opening bell or a restart (+2,252 coins on one lot
+        where the same order on a watched contract lost 1,544; found 5 Dec 2026). Bounded by FAIR_WAIT: a contract
+        whose stock sends no price at all is traded on its book as before."""
+        from .probe import is_probe
+        if is_probe(getattr(user, "username", "") or "") or self.guard_settings(db)["fair_gap_pct"] <= 0 \
+                or self._fair_underlying(ins) is None:
+            return False
+        rec = self._basis.get(ins.token)
+        now = time.time()
+        if rec and rec["n"] >= self.FAIR_WARM and now - rec["t"] <= 120:
+            return False
+        first = self._fair_first.get(ins.token)
+        if first is None:      # streaming, the sampler (once a second) has not come round to it yet
+            return ins.token in getattr(self.feed, "_refcount", {}) and self.market_open(ins.exchange)
+        return now - first < self.FAIR_WAIT
 
     def fair_fill(self, db: Session, user, ins, side: str, px: float):
         """(price, text for the owner's note). The book price `px`, or the fair price when the book is more than
@@ -1004,6 +1033,8 @@ class Engine:
             raise EngineError("This contract has expired — choose a later one in the Market tab. Open positions in it are settled automatically")
         if _opening and order_type != "SL":      # a stop-loss entry fills later, on a price of its own
             self.thin_futures_check(db, ins)
+        if _opening and order_type == "MARKET" and not forced and self.fair_unknown(db, user, ins):
+            raise EngineError("No live price yet for this contract — try again in a few seconds")
         cry = getattr(self.feed, "crypto", None)
         # A feed that is connected but has gone silent is as good as down: its prices stand still while
         # the real market moves (see quiet() in the feeds).
@@ -1437,6 +1468,8 @@ class Engine:
                         _ou = db.get(User, o.user_id)
                         if not _isp(getattr(_ou, "username", "") or ""):
                             continue
+                    if self.fair_unknown(db, db.get(User, o.user_id), ins) and self._opens(db, o):
+                        continue       # a resting order that would open a stock-futures position waits for the usual gap too
                     fill_at = None; note = ""; part = False
                     if o.order_type == "LIMIT":
                         if on:

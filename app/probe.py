@@ -2440,6 +2440,73 @@ class Probe:
             await c.aclose()
 
     # ---- run -----------------------------------------------------------------------------------
+    def _fair_armed(self):
+        """Fair price of stock futures (owner's rule of 4 Dec 2026), read only. The rule works from two things kept
+        in memory: each streamed stock future's usual gap to its stock, and the stock's own live price. If either
+        stops arriving (the stocks' prices not streamed, the once-a-second sampler stopped), every stock-futures
+        order silently falls back to the book price and the trade the rule was made against is open again, with
+        nothing on any screen to show it. Fails only when the rule is on, the market open, the feed up, at least
+        five stock futures have been streaming for two minutes and NOT ONE of them has a usable fair price."""
+        self.area = "Order guard"
+        eng, feed = self.engine, self.feed
+        db = SessionLocal()
+        try:
+            gap = eng.guard_settings(db)["fair_gap_pct"]
+            if gap <= 0:
+                self.note("fair price of stock futures not checked", "the owner has switched the rule off (0)"); return
+            now = time.time(); seen = armed = 0; cold = []
+            for tok in list(getattr(feed, "_refcount", {})):
+                ins = feed.instruments.get(tok)
+                if not eng.is_stock_future(ins) or eng._fair_underlying(ins) is None:
+                    continue
+                if not eng.market_open(ins.exchange) or eng.expired(ins) or not feed.connected:
+                    continue
+                if now - (getattr(feed, "_since", {}).get(tok) or now) < 120 or (eng.session_opened(ins) or 0) > now - 120:
+                    continue                      # streamed for less than two minutes, or the session has only just opened
+                if now - ((feed.prices.get(tok) or {}).get("ts") or 0) > 5:
+                    continue                      # the future itself has sent nothing lately: a quiet contract or a silent feed, not this rule
+                seen += 1
+                if eng.fair_price(db, ins, "BUY") is not None and eng.fair_price(db, ins, "SELL") is not None:
+                    armed += 1
+                elif len(cold) < 4:
+                    cold.append(ins.symbol)
+            if seen < 5:
+                self.note("fair price of stock futures not judged", f"{seen} stock futures streaming for two minutes in an open market (needs 5)"); return
+            self.ok("the fair-price rule is working: streamed stock futures have their usual gap and their stock's live price",
+                    armed > 0, f"{armed} of {seen} stock futures streaming can be priced fairly right now" + (f"; not: {', '.join(cold)}" if cold else ""))
+            if armed and armed < seen:
+                self.note("stock futures without a fair price right now", f"{seen - armed} of {seen} (their stock has sent no price in the last 5 s, or the gap is not learnt yet): {', '.join(cold)}")
+        finally:
+            db.close()
+
+    async def _owner_note(self, ua, ub):
+        """What a user is shown of a fill (owner's decisions of 2 and 4 Dec 2026): the fill price only. The book it
+        was matched against after a slippage, the fair-price step, the slippage line and how old or late the price
+        was are the owner's record. The same wording rules cut every answer, the socket and the Excel file, so the
+        notes the engine can write are put through them here, and the test accounts' own order list is read."""
+        self.area = "Order guard"
+        words = ("fair price", "slippage", "underlying", "behind", "fetched", "s old", "matched vs book")
+        notes = ("matched vs book: bid 1285.40 / ask 1285.50; fair price: book 1285.50 → 1293.02 (underlying 1292.38, book 0.59% behind); market slippage 0.1%: 1293.02 → 1294.31; price 0.3s old",
+                 "matched vs book: bid 24345.65 / ask 24345.75; market slippage 0.02%: 24345.75 → 24350.62; price 0.1s old, 8.0s behind the exchange on arrival",
+                 "matched vs book: bid 99.95 / ask 100.05; market slippage 0.02%: 100.05 → 100.07; price 0.0s old, fetched fresh",
+                 "market slippage 0.1%: 1288.80 → 1290.09",
+                 "fair price: book 1002.60 → 1005.11 (underlying 1003, book 0.25% behind)",
+                 "fair price: book 1002.60 → 1005.11 (underlying 1003, book 0.25% behind); market slippage 0.1%: 1005.11 → 1006.12",
+                 "partial: 2 lots filled, 5 still open; market slippage 0.02%: 100.00 → 99.98")
+        shown = [(n, self.engine.public_reason(n) or "") for n in notes]
+        bad = [f"{n[:40]}… -> {p[:60]}" for n, p in shown if any(w in p for w in words)]
+        kept = (self.engine.public_reason(notes[-1]) or "").startswith("partial: 2 lots filled")
+        self.ok("a user is never shown the owner's note of a fill (book prices, fair-price step, slippage, age of the price)", not bad and kept,
+                "; ".join(bad) or ("the user's own 'partial' line was lost" if not kept else f"{len(notes)} kinds of note"))
+        hits = []
+        for u in (ua, ub):
+            async with self._client(u) as c:
+                for o in (await self._orders(c)) or []:
+                    r = str(o.get("reason") or "")
+                    if any(w in r for w in words[:6]):
+                        hits.append(f"order {o.get('id')}: {r[:80]}")
+        self.ok("the test accounts' own order list carries no owner's note", not hits, "; ".join(hits[:3]))
+
     async def run(self) -> dict:
         t0 = time.time()
         await self._wipe()
@@ -2565,6 +2632,12 @@ class Probe:
             except Exception as e:
                 log.exception("probe option-symbol check crashed")
                 self.ok("the option-symbol check ran to the end", False, f"{type(e).__name__}: {e}")
+            try:
+                self._fair_armed()
+                await self._owner_note(ua, ub)
+            except Exception as e:
+                log.exception("probe fair-price check crashed")
+                self.ok("the fair-price check ran to the end", False, f"{type(e).__name__}: {e}")
         finally:
             await self._wipe(balances=(0.0, 0.0))
         failed = [r for r in self.rows if r["ok"] is False]

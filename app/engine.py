@@ -76,7 +76,6 @@ class Engine:
         self._und_wait = {}               # underlying token -> first time a settlement found its price frozen
         self._und_pinned = set()          # underlyings this engine started streaming for a settlement
         self._basis = {}                  # future token -> its usual gap to the underlying (see fair_sample)
-        self._late_busy = set(); self._late_at = {}; self._late_pool = None   # fresh price for resting orders (see _late_for_resting)
         self._fair_ut = {}; self._fair_pins = set(); self._fair_pre = set(); self._fair_pinned_at = 0.0
         self._fair_lag_max = 3.0; self._fair_lag_at = 0.0     # max_exchange_lag_sec as last read (fair_sample has no database session of its own)
         self._exp_avg = {}                # (underlying token, expiry day) -> {"v": 3:00-3:30 pm average or None, "first", "last"}
@@ -1374,44 +1373,6 @@ class Engine:
         self._emit(o.user_id, {"type": "order", "order": self.order_dict(o)})
         return False
 
-    # ---- resting orders and a price that arrived late (found 5 Dec 2026) --------------------------------------
-    # Since 4 Dec 2026 a user's order is not filled on a streamed price that reached us more than
-    # max_exchange_lag_sec behind the exchange: a fresh one is fetched first. That was asked only when the order
-    # was SENT. A limit order priced through the late book passed (the fresh price was fetched, the limit was not
-    # yet reached on it, the order rested) and was filled half a second later by the next late price of the
-    # stream: with the stream 10 s behind and the exchange 1% higher, a NIFTY lot was bought at the old 24,326.55
-    # while a market order paid 24,574.21 (18,000 coins a lot); a stop-loss and a target were filled on the late
-    # book the same way. A resting order is now not filled on such a price either: a fresh one is fetched (at most
-    # one request a second per contract, in the same single lane as the orders' own) and the order is looked at
-    # again on it, so a stop-loss still protects while the stream is behind. No fresh price: it keeps waiting.
-    def _late_for_resting(self, db: Session, ins, tick) -> bool:
-        if ins is None or ins.exchange not in self.THIN_EXCHANGES:
-            return False
-        mx = self.guard_settings(db)["max_exchange_lag_sec"]
-        return mx > 0 and ((tick or {}).get("lag") or 0) > mx
-
-    def _fresh_for_resting(self, token: int):
-        now = time.time()
-        if token in self._late_busy or now - self._late_at.get(token, 0.0) < 1.0:
-            return
-        self._late_busy.add(token)
-        if self._late_pool is None:
-            from concurrent.futures import ThreadPoolExecutor
-            self._late_pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="fresh-resting")
-
-        async def _run():
-            try:
-                got = await asyncio.get_event_loop().run_in_executor(self._late_pool, self.feed.refresh_quote, token)
-                for d in got or ():
-                    self.feed._publish(d)          # its listeners bring _process_pending back, on the fresh price
-            except Exception:
-                log.exception("fresh price for a resting order failed")
-            finally:
-                self._late_busy.discard(token); self._late_at[token] = time.time()
-                if len(self._late_at) > 5000:
-                    self._late_at.clear()
-        asyncio.get_event_loop().create_task(_run())
-
     # ---- tick handling: pending orders ------------------------------------------
     def _on_tick(self, tick: dict):
         tok = tick["token"]
@@ -1434,10 +1395,6 @@ class Engine:
                     return
                 ins = self.feed.instruments.get(token)
                 tick = self.feed.prices.get(token) or {}
-                if self._late_for_resting(db, ins, tick):
-                    if self.tradable_now(ins):
-                        self._fresh_for_resting(token)
-                    return          # nothing rests on a price that left the exchange seconds ago
                 on, _, _ = self.liquidity_settings(db)
                 bid, ask = tick.get("bid"), tick.get("ask")
                 for o in orders:

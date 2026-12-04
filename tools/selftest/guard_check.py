@@ -125,21 +125,6 @@ ok("...and with that rule set to 0 by the owner the late price is used as before
 settings(own, max_exchange_lag_sec=3)
 time.sleep(1.5)
 
-# ---- a RESTING order and a price that arrives late (5 Dec 2026) ----
-# The rule above was asked only when an order was sent: a limit priced through the late book rested and was then
-# filled by the stream's next late price. A resting order is filled only on a price fetched fresh while the stream is late.
-_px = r.json()["order"]["fill_price"]
-f3 = own.post("/api/admin/test/stale", params={"token": T, "late": 8}).json()["fetched"]
-time.sleep(1.2)
-r = u.post("/api/orders", json={"token": T, "side": "BUY", "lots": 1, "order_type": "LIMIT", "limit_price": round(_px * 1.01, 1)})
-_oid = r.json().get("order", {}).get("id")
-time.sleep(4.0)
-f4 = own.post("/api/admin/test/stale", params={"token": T, "late": 0}).json()["fetched"]
-_st = [o for o in u.get("/api/orders").json() if o["id"] == _oid]
-ok("a limit order resting while the stream is 8 seconds behind the exchange is not filled by the late stream: a fresh price is fetched for it, and it fills on that",
-   r.status_code == 200 and _st and _st[0]["status"] == "FILLED" and f4 >= f3 + 2, f"{r.text[:160]} {_st[:1]} fetched {f3}->{f4}")
-time.sleep(1.5)
-
 # ---- thin futures: new positions only ----
 settings(own, fut_max_spread_pct=0.0001)
 time.sleep(1.1)

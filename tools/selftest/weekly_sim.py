@@ -2673,6 +2673,71 @@ feed._refcount.pop(FF, None); feed._refcount.pop(FIX, None); engine.fair_sample(
 ok("fair price: when nobody watches the future any more its stock is no longer kept streaming", FS not in engine._fair_pins)
 # ==== end of the fair-price block ===========================================================================================
 
+# ==== 5 Dec 2026: resting orders and a price that arrived late; the fair price and a late stock price =======================
+# The late-price rule of 4 Dec (max_exchange_lag_sec) was asked only when an order was sent: a limit priced through the late
+# book rested for half a second and was filled by the stream's next late price (18,000 coins a NIFTY lot with the exchange 1%
+# higher); a resting stop and target were filled on the late book too. And the fair price took the stock's price however late.
+_set(db, "max_exchange_lag_sec", "3"); db.commit()
+_lq = lambda: sum(p.qty for p in db.query(Position).filter_by(user_id=users["fair"].id, token=FIX, is_closed=False))
+
+
+def _ibook(bid, ask, lag=None, src=None):
+    feed.set(FIX, (bid + ask) / 2)
+    feed.prices[FIX].update({"bid": bid, "ask": ask, "bids": [(bid, 10 ** 7, 5)], "asks": [(ask, 10 ** 7, 5)], "ts": time.time()})
+    if lag is not None:
+        feed.prices[FIX]["lag"] = lag
+    if src:
+        feed.prices[FIX]["src"] = src
+    return dict(feed.prices[FIX])
+
+
+def _pend():
+    engine._consumed.clear(); run(engine._process_pending(FIX, feed.prices[FIX]["ltp"])); run(asyncio.sleep(0.25)); db.expire_all()
+
+
+_asked, _fresh = [], [None]
+_rq0 = feed.refresh_quote
+feed.refresh_quote = lambda t: (_asked.append(t), _fresh[0])[1]
+feed._refcount[FIX] = 1
+_ibook(26349.0, 26351.0)
+_l1 = engine.place_order(db, users["fair"], FIX, "BUY", 1, order_type="LIMIT", limit_price=26351.0); stamp()
+_ibook(26349.0, 26351.0, lag=9.0)                         # the stream's next price left the exchange 9 s ago
+_pend(); db.refresh(_l1)
+ok("late price: a limit buy reached only by a price that arrived 9 s behind the exchange is NOT filled on it; a fresh price is asked for",
+   _l1.status == "OPEN" and _lq() == 0 and _asked == [FIX], f"{_l1.status} {_l1.fill_price} asked {_asked}")
+engine._late_at.clear()
+_fresh[0] = [{k: v for k, v in _ibook(26612.0, 26614.0, src="fetched").items()}]     # the exchange is really 1% higher
+_ibook(26349.0, 26351.0, lag=9.0)
+_pend(); db.refresh(_l1)
+ok("late price: ...the fresh price (1% higher) is put in its place and the limit keeps waiting: nothing bought at the old 26,351",
+   _l1.status == "OPEN" and _lq() == 0 and feed.prices[FIX]["ask"] == 26614.0 and "lag" not in feed.prices[FIX], f"{_l1.status} {feed.prices[FIX].get('ask')}")
+engine.cancel_order(db, users["fair"], _l1.id); stamp()
+_ibook(26349.0, 26351.0)
+_s1 = engine.place_order(db, users["fair"], FIX, "BUY", 1, order_type="SL", trigger_price=26352.0); stamp()
+engine._late_at.clear(); _fresh[0] = None
+_ibook(26352.0, 26354.0, lag=9.0)                         # the late stream reaches the trigger
+_pend(); db.refresh(_s1)
+ok("late price: a resting stop-loss reached by a late price is not filled on the late book", _s1.status == "OPEN" and _lq() == 0, f"{_s1.status} {_s1.fill_price}")
+engine._late_at.clear()
+_fresh[0] = [_ibook(26612.0, 26614.0, src="fetched")]
+_ibook(26352.0, 26354.0, lag=9.0)
+_pend(); run(engine._process_pending(FIX, 26613.0)); db.expire_all(); db.refresh(_s1)
+ok("late price: ...it is filled on the price fetched fresh (26,614), so a stop still protects while the stream is behind",
+   _s1.status == "FILLED" and near(_s1.fill_price, 26614.0, 0.001) and _lq() == 75, f"{_s1.status} {_s1.fill_price}")
+_l2 = engine.place_order(db, users["fair"], FIX, "SELL", 1, order_type="LIMIT", limit_price=26612.0); stamp()
+_ibook(26612.0, 26614.0, lag=2.0)                         # 2 s behind is inside the 3 s allowed
+_pend(); db.refresh(_l2)
+ok("late price: a price that arrived 2 s behind (inside the 3 s allowed) fills a resting order as before", _l2.status == "FILLED" and near(_l2.fill_price, 26612.0, 0.001) and _lq() == 0, f"{_l2.status} {_l2.fill_price}")
+_set(db, "max_exchange_lag_sec", "0"); db.commit()
+_l3 = engine.place_order(db, users["fair"], FIX, "BUY", 1, order_type="LIMIT", limit_price=26614.0); stamp()
+_ibook(26612.0, 26614.0, lag=9.0); _n0 = len(_asked)
+_pend(); db.refresh(_l3)
+ok("late price: with the rule set to 0 by the owner a late price fills a resting order as before, and nothing is fetched", _l3.status == "FILLED" and len(_asked) == _n0, f"{_l3.status} {len(_asked) - _n0}")
+_set(db, "max_exchange_lag_sec", "3"); db.commit()
+_ibook(26612.0, 26614.0); trade("fair", FIX, "SELL", 1)
+feed.refresh_quote = _rq0; feed._refcount.pop(FIX, None)
+# ==== end of the late-price block ===========================================================================================
+
 if __name__ == "__main__":
     print(f"\nWEEKLY SIMULATION: {checks['pass']} passed, {checks['fail']} failed")
     sys.exit(1 if checks["fail"] else 0)

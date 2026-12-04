@@ -677,8 +677,8 @@ def ui_block_3dec(br, actx, uctx, ok):
             page.evaluate("() => closeSheet()"); return r
         stk = next(x for x in A.get(f"{B}/api/search?q=RELIANCE").json() if x.get("instrument_type") == "FUT")
         hi, hs = hints(fut["token"]), hints(stk["token"])
-        ok("User order ticket: on its expiry day an index contract says 'Squared off at 3:20 pm' and 'Cancelled at 3:30 pm', a stock contract keeps the segment's close",
-           hi[0] >= "2026-12-07" and "3:20 pm" in hi[1] and "3:30 pm" in hi[2] and "3:35 pm" in hs[1] and "3:45 pm" in hs[2], f"index {hi}, stock {hs}")
+        ok("User order ticket: on its expiry day an index contract says 'Cancelled at 3:30 pm', a stock contract keeps the segment's close 3:45 pm; both say 'Squared off at 3:26 pm' (owner, 4 Dec)",
+           hi[0] >= "2026-12-07" and "3:26 pm" in hi[1] and "3:30 pm" in hi[2] and "3:26 pm" in hs[1] and "3:45 pm" in hs[2], f"index {hi}, stock {hs}")
     except Exception as e:
         ok("UI block 3 Dec (order ticket) ran to its end", False, repr(e)[:300])
     ctx.close()

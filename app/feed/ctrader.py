@@ -166,16 +166,28 @@ class CTraderForex:
         if now - getattr(self, "_inr_mem_saved", 0) < 60:
             return
         self._inr_mem_saved = now
-        try:
-            import json
-            from ..db import SessionLocal, set_setting
-            db = SessionLocal()
+        # Written by a thread of its own (5 Dec 2026). This is called wherever a Forex / Global position is valued,
+        # also in the middle of an order's fill, when the books are already being written. Written here, through a
+        # database connection of its own, it then waited for that very fill to finish, which could not finish
+        # because it was waiting here: the whole site answered nobody for 30 seconds (no order, no price, no square-off),
+        # until the database gave up, and nothing was logged. Seen twice in two 11-minute sessions of twelve accounts
+        # trading. The rates themselves are in memory at once, as before; only the copy for after a restart is saved here.
+        import json
+        import threading
+        snap = json.dumps(m)
+
+        def save():
             try:
-                set_setting(db, "fx_inr_rates", json.dumps(m)); db.commit()
-            finally:
-                db.close()
-        except Exception:
-            pass
+                from ..db import SessionLocal, set_setting
+                db = SessionLocal()
+                try:
+                    set_setting(db, "fx_inr_rates", snap); db.commit()
+                finally:
+                    db.close()
+            except Exception:
+                pass
+        self._inr_saver = threading.Thread(target=save, name="fx-rate-memory", daemon=True)
+        self._inr_saver.start()
 
     def quote_to_inr(self, quote: str):
         """Rupees per 1 unit of the quote currency: live, else the last rate seen."""

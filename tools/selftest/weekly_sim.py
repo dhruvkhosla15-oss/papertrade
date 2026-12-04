@@ -2671,7 +2671,51 @@ _fl = db.query(Ledger).filter_by(user_id=users["fair"].id).order_by(Ledger.id.de
 ok("fair price: after all of it the coins equal the last ledger line and nothing is left open", near(users["fair"].balance, _fl.balance_after, 0.011) and _fq(FF) == 0)
 feed._refcount.pop(FF, None); feed._refcount.pop(FIX, None); engine.fair_sample()
 ok("fair price: when nobody watches the future any more its stock is no longer kept streaming", FS not in engine._fair_pins)
+# 5 Dec 2026: the stock of every stock future is found with one walk through the contract list, not one walk per future
+# (about 700 walks of 90,000 contracts on the live list: two seconds in which the site answered nobody, after every start)
+from app.feed.base import Instrument as _FI
+_ft0 = 990_000
+for _i in range(120):
+    feed.instruments[_ft0 + 2 * _i] = _FI(_ft0 + 2 * _i, f"ZZFAIR{_i}26DECFUT", f"ZZFAIR{_i}", "NFO", "NFO-FUT", "FUT", "2099-12-30", 0, 500, 0.05)
+    if _i % 4:
+        feed.instruments[_ft0 + 2 * _i + 1] = _FI(_ft0 + 2 * _i + 1, f"ZZFAIR{_i}", f"ZZFAIR{_i}", "NSE", "INDICES", "EQ", "", 0, 1, 0.05)
+_walks = [0]; _orig_itf = feed.index_token_for
+def _counted_itf(name):
+    _walks[0] += 1
+    return _orig_itf(name)
+feed.index_token_for = _counted_itf
+engine._fair_ut.clear(); engine._fair_pinned_at = 0.0
+_got = {_ft0 + 2 * _i: engine._fair_underlying(feed.instruments[_ft0 + 2 * _i]) for _i in range(120)}
+feed.index_token_for = _orig_itf
+def _old_way(ins):
+    ut = feed.index_token_for(ins.name) or -1
+    ui = feed.instruments.get(ut)
+    return ut if (ui is not None and ui.segment == "INDICES") else None
+ok("fair price: the stock of 120 stock futures is found without walking the contract list once per future, and it is the same stock as before (none where the stock has no price line)",
+   _walks[0] == 0 and all(_got[t] == _old_way(feed.instruments[t]) for t in _got) and sum(1 for v in _got.values() if v is None) == 30
+   and engine._fair_underlying(feed.instruments[FF]) == FS, f"walks {_walks[0]}, none {sum(1 for v in _got.values() if v is None)}")
+for _i in range(240):
+    feed.instruments.pop(_ft0 + _i, None); engine._fair_ut.pop(_ft0 + _i, None)
 # ==== end of the fair-price block ===========================================================================================
+
+# ==== 5 Dec 2026: the Forex conversion rates are saved without holding up a fill ===========================================
+# Once a minute the rates were written through a database connection of their own from wherever a Forex / Global
+# position was valued, also in the middle of a fill that was already writing the books: the site then answered nobody
+# for 30 seconds. Here: the books are being written (a line added and not yet committed), a rate is remembered.
+from app.feed.ctrader import CTraderForex as _CTF
+from app.db import AdminLog as _AL
+import json as _json
+_fxo = object.__new__(_CTF); _fxo._inr_mem = {"USD": 84.0}; _fxo._inr_mem_saved = 0
+db.commit()
+db.add(_AL(admin_id=0, admin_name="sim", action="books being written")); db.flush()          # this session now holds the write
+_t0 = time.perf_counter(); _fxo._remember_rate("USD", 85.25); _took = time.perf_counter() - _t0
+db.commit()
+_sv = getattr(_fxo, "_inr_saver", None)
+if _sv is not None:
+    _sv.join(40)
+db.expire_all()
+ok("forex rates: remembering a conversion rate while the books are being written returns at once (it held the whole site up for 30 seconds), and the rate is saved for after a restart once the write is done",
+   _took < 2.0 and _json.loads(D.get_setting(db, "fx_inr_rates") or "{}").get("USD") == 85.25, f"took {_took:.1f}s, saved {D.get_setting(db, 'fx_inr_rates')}")
 
 if __name__ == "__main__":
     print(f"\nWEEKLY SIMULATION: {checks['pass']} passed, {checks['fail']} failed")

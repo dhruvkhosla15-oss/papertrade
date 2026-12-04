@@ -437,12 +437,24 @@ class Engine:
             return None       # stock futures only: an index future is liquid and usually moves BEFORE its index
         ut = self._fair_ut.get(ins.token)
         if ut is None:
-            ut = self.feed.index_token_for(ins.name) or -1
-            ui = self.feed.instruments.get(ut)
-            if ui is None or ui.segment != "INDICES":
-                ut = -1
-            self._fair_ut[ins.token] = ut
+            ut = self._fair_ut[ins.token] = self._fair_spot_of(ins.name)
         return ut if ut > 0 else None
+
+    def _fair_spot_of(self, name: str) -> int:
+        """The stock's own price line for a stock future of this name (-1: it has none). Found with ONE walk through
+        the contract list for all names together. Until 5 Dec 2026 the feed was asked once per stock future, and
+        each answer walked the whole contract list (the stocks stand at its end): about 700 walks of about 90,000
+        contracts in one go, at the first sample after every start or morning contract load — some two seconds in
+        which the site answered nobody. The answer is the same as before: the first price line of that name."""
+        src = self.feed.instruments
+        memo = getattr(self, "_fair_spots", None)
+        if memo is None or memo[0] is not src or memo[1] != len(src):
+            m = {}
+            for i in list(src.values()):
+                if i.segment == "INDICES":
+                    m.setdefault(i.name, i.token)
+            memo = self._fair_spots = (src, len(src), m)
+        return memo[2].get(name, -1)
 
     def fair_sample(self):
         """Once a second: remember each streamed future's usual gap to its underlying, and keep the underlyings

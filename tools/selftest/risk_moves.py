@@ -7,9 +7,10 @@ Nothing here touches the live site; no network; safe to run beside other copies 
 
     python3 tools/selftest/risk_moves.py              every block (about 4 minutes; the guard blocks wait in real time)
     python3 tools/selftest/risk_moves.py r1 r3        only the named blocks: r1 r3 two stop thin open spread week
-                                                      hold delay race stale thinfut expiry crowd mcall back
+                                                      hold delay race stale thinfut expiry crowd mcall back stockfut
                                                       (mcall: a margin call on a thin book with a stop, a target and an opening
-                                                      limit resting; back: the automatic closes while a feed is down and just back)
+                                                      limit resting; back: the automatic closes while a feed is down and just back;
+                                                      stockfut: stock futures under the rules of 4 Dec 2026 — fair price, 0.10%, 3:26 pm)
 """
 import asyncio
 import json
@@ -948,11 +949,13 @@ def block_expiry():
         p.opened_at = datetime.fromisoformat(f"{day}T11:00:00") - IST
     db.commit()
     os.environ["PT_SESSION_END"] = "1"
-    _clock(15, 19, day=day); run(engine.session_end_pass()); db.expire_all(); a = lots_of(mis, XF)
-    _clock(15, 21, day=day); engine._consumed.clear(); run(engine.session_end_pass()); db.expire_all(); b = lots_of(mis, XF)
+    # owner's decision of 4 Dec 2026 ("match Zerodha"): from 7 Dec every NSE / BSE intraday position is squared off at
+    # 3:26 pm, also one in the index contract expiring that day (until then: 3:20 pm for that contract)
+    _clock(15, 25, day=day); run(engine.session_end_pass()); db.expire_all(); a = lots_of(mis, XF)
+    _clock(15, 27, day=day); engine._consumed.clear(); run(engine.session_end_pass()); db.expire_all(); b = lots_of(mis, XF)
     os.environ.pop("PT_SESSION_END", None)
-    ok("(e) an intraday position in the expiring index contract is squared off at 3:20 pm", a == 1 and b == 0, f"{a} -> {b}")
-    say(f"   intraday lot in the expiring index future: 3:19 pm {a} lot, 3:21 pm {b} lots")
+    ok("(e) an intraday position in the expiring index contract is squared off at 3:26 pm", a == 1 and b == 0, f"{a} -> {b}")
+    say(f"   intraday lot in the expiring index future: 3:25 pm {a} lot, 3:27 pm {b} lots")
     _clock(15, 30, 5, day=day)
     feed.move("NIFTY", 24300, ts=time.time() + NEW)
     run(engine._settle_expired()); db.expire_all()
@@ -1231,13 +1234,153 @@ def block_back():
             type(feed).live = orig_live
     reset()
 
+# =====================================================================================================================
+def block_stockfut():
+    """(f) STOCK futures under the rules of 4 Dec 2026: the user's own order is filled at the fair price and carries
+    0.10% slippage; the automatic square-off, the margin call and the 3:26 pm intraday square-off close at the book
+    (owner: "Not for ... auto square-off, expiry"); the exchange-lag rule and the automatic closes."""
+    say("\n== (f) stock futures: fair price and 0.10% on the user's own order; the automatic closes at the book; 3:26 pm; late prices ==")
+    reset()
+    I_R, F_R, F_RX = 80, 81, 82
+    feed.instruments[I_R] = Instrument(I_R, "RELIANCE", "RELIANCE", "NSE", "INDICES", "EQ", "", 0, 1, 0.05)
+    feed.instruments[F_R] = Instrument(F_R, "RELIANCE27DECFUT", "RELIANCE", "NFO", "NFO-FUT", "FUT", FAR, 0, 500, 0.05)
+    BASE["RELIANCE"] = 1285.0
+    MARKETS["NSE stock"] = (F_R, None, None, None)
+    feed._refcount[F_R] = 1
+
+    def rules(on=True):
+        for k, v in (("fair_gap_pct", "0.05"), ("stock_fut_slippage_pct", "0.10"), ("market_slippage_pct", "0.02")):
+            set_setting(db, k, v if on else "0")
+        db.commit()
+
+    def warm():
+        engine._basis.pop(F_R, None)
+        for _ in range(25):
+            engine.fair_sample()
+
+    try:
+        # the hard moves of R1 for a stock future (figures only; the same judged points as every market)
+        row = []
+        for pct in (3, 5, 10):
+            for mode in ("gap", "slide"):
+                r = hard_move("NSE stock", "future", pct, mode)
+                row.append(f"{pct}% {mode}: {c(r['equity'])} ({r['lots']}->{r['left']}{' W' if r['warn'] else ''}{' S' if r['short'] else ''}{' MC' if r['full'] else ''} {r['sys']}o {r['charge']:,.0f})")
+        say("   NSE stock future, 1,000,000 coins, 80% used:", " | ".join(row))
+        reset(); u = user(); lots = fill_to(u, F_R, "BUY", share=1.0)
+        while lots and isinstance(order(u, F_R, "BUY", 1), Order):
+            lots += 1
+        say(f"   largest position: {lots} lots, {notional(u) / 1_000_000:.1f}x the coins")
+
+        # 1. the rule is ON in this harness: the stock jumps 1%, the future's book stands still, the user buys
+        reset(); rules(); warm()
+        u = user(5_000_000)
+        ask0 = feed.prices[F_R]["ask"]
+        feed.frozen.add(F_R); feed.move("RELIANCE", 1285.0 * 1.01); feed.prices[F_R]["ts"] = feed.prices[F_R]["ltt"] = time.time()
+        o = order(u, F_R, "BUY", 2)
+        fairpx = engine.fair_price(db, feed.instruments[F_R], "BUY")
+        ok("stock future, user's own BUY with the book 1% behind the stock: filled at the fair price plus 0.10%, not at the book",
+           isinstance(o, Order) and fairpx and abs(o.fill_price - round(round(fairpx, 2) * 1.001, 2)) < 0.06 and "fair price" in (o.reason or "") and "market slippage 0.1%" in (o.reason or ""),
+           f"{getattr(o, 'fill_price', o)} fair {fairpx} book {ask0} | {getattr(o, 'reason', '')}")
+        say(f"   user's own BUY, stock +1%, the future's book still at {ask0}: filled at {getattr(o, 'fill_price', o)} (fair price {fairpx:.2f} + 0.10%)")
+
+        # 2. the automatic closes, the whole market 10% lower in one step: at the book, no fair price, no slippage
+        for pct, what in ((10, "shortfall"), (22, "margin call")):
+            reset(); rules(); warm()
+            u = user(); lots = fill_to(u, F_R, "BUY")
+            feed.move("RELIANCE", 1285.0 * (1 - pct / 100)); warm(); bid = feed.prices[F_R]["bid"]
+            passes(2)
+            so = sys_orders(u)
+            ok(f"stock future {pct}% gap: the automatic square-off sells at the book's bid itself (no fair price, no 0.10% slippage), one charge per order",
+               so and all(abs(o.fill_price - bid) < 0.011 and "fair price" not in o.reason and "slippage" not in o.reason for o in so) and len(charges(u)) == len(so),
+               f"{[(o.fill_price, o.reason) for o in so]} bid {bid}")
+            ok(f"stock future {pct}% gap: it is a {what}", so and so[0].reason.startswith("Liquidated" if what == "margin call" else "Auto square-off"), f"{[o.reason[:40] for o in so]}")
+            say(f"   {pct}% gap, {lots} lots: {len(so)} system order(s) ({what}) at {[o.fill_price for o in so]} = the bid {bid}; a user's own market sale at this moment: "
+                f"{round(bid * 0.999, 2)} (0.10% less: {bid * 0.001 * 500:,.0f} coins a lot; the charge: {-sum(l.amount for l in charges(u)):,.0f} per order); {lots}->{lots_of(u, F_R)} lots, Net {c(funds(u)['equity'])}")
+
+        # 3. the stock falls 2%, the future's book stands still (new messages, old prices): what the margin pass and the automatic close do
+        reset(); rules(); warm()
+        u = user(); lots = fill_to(u, F_R, "BUY")
+        bid0 = feed.prices[F_R]["bid"]
+        feed.frozen.add(F_R); feed.move("RELIANCE", 1285.0 * 0.98); feed.prices[F_R]["ts"] = feed.prices[F_R]["ltt"] = time.time()
+        fair_sell = engine.fair_price(db, feed.instruments[F_R], "SELL")
+        f0 = funds(u); passes(2)
+        hidden = (fair_sell - bid0) * qty(u, F_R)
+        engine._ledger(db, u, -(funds(u)["available"] + 20_000), "ADMIN_DEBIT", "coins taken out: 20,000 short"); db.commit()
+        passes()
+        so = sys_orders(u)
+        mine = order(u, F_R, "SELL", 1)
+        ok("stock future, book 2% behind the stock: the automatic square-off closes at the book (the owner's rule: the fair price is for users' own orders)",
+           so and all(abs(o.fill_price - bid0) < 0.011 for o in so), f"{[(o.fill_price) for o in so]} bid {bid0}")
+        ok("...and the user's own sale at the same moment is filled at the fair price less 0.10%",
+           isinstance(mine, Order) and abs(mine.fill_price - round(round(fair_sell, 2) * 0.999, 2)) < 0.06, f"{getattr(mine, 'fill_price', mine)} fair {fair_sell}")
+        say(f"   stock -2%, the future's book still at {bid0}: margin pass values the position at the book (open P&L shown {c(f0['unrealised'])}, at the fair price {c(hidden)} more loss): "
+            f"no warning; account made short by 20,000: automatic square-off sells {sum(o.qty for o in so) // 500} lot(s) at {so[0].fill_price if so else None}; "
+            f"the user's own sale: {getattr(mine, 'fill_price', mine)} ({(bid0 - getattr(mine, 'fill_price', bid0)) * 500:,.0f} coins a lot worse than the square-off's price)")
+        # beyond 3% the fair price is not used at all (FAIR_MAX_PCT: "a data fault")
+        feed.move("RELIANCE", 1285.0 * 0.96); feed.prices[F_R]["ts"] = feed.prices[F_R]["ltt"] = time.time()
+        mine2 = order(u, F_R, "SELL", 1)
+        say(f"   stock -4%, the book still at {bid0} (more than 3% apart: treated as a data fault): the user's own sale is filled at {getattr(mine2, 'fill_price', mine2)} (the book less 0.10%: {round(bid0 * 0.999, 2)})")
+
+        # 4. the exchange-lag rule (max_exchange_lag_sec 3 s) in a hard move: every price of the contract arrives 8 s late
+        for late in (None, 8.0):
+            reset(); rules(False); set_setting(db, "fresh_price_sec", "3"); set_setting(db, "max_exchange_lag_sec", "3"); db.commit()
+            u = user(); lots = fill_to(u, F_R, "BUY")
+            feed.move("RELIANCE", 1285.0 * 0.90)
+            if late:
+                feed.prices[F_R]["lag"] = late
+            r = run(door(u, F_R, "SELL", 1))
+            passes(2)
+            so = sys_orders(u)
+            if late:
+                ok("late prices (8 s behind the exchange), 10% gap: the automatic square-off still acts in the same pass (it does not read the delay)", len(so) >= 1 and lots_of(u, F_R) < lots, f"{len(so)}")
+                ok("late prices: the user's own Exit asks for a fresh price first, and is told to try again when none can be had", isinstance(r, str) and "try again" in r, str(r)[:120])
+            say(f"   10% gap, prices {'8 s late' if late else 'on time'}: user's own Exit -> {(r if isinstance(r, str) else r['status'])[:70]}; automatic: {len(so)} system order(s), {lots}->{lots_of(u, F_R)} lots, "
+                f"at {[o.fill_price for o in so][:1]} (bid {feed.prices[F_R]['bid']})")
+
+        # 5. the 3:26 pm intraday square-off (from 7 Dec 2026) on a stock future; until 4 Dec 3:30 pm
+        for day, before, after, label in (("2026-12-08", (15, 25, 30), (15, 26, 5), "Tue 8 Dec"), ("2026-12-04", (15, 29, 30), (15, 30, 5), "Fri 4 Dec")):
+            reset(); rules()
+            feed.instruments[F_RX] = Instrument(F_RX, "RELIANCE26D08FUT", "RELIANCE", "NFO", "NFO-FUT", "FUT", day, 0, 500, 0.05)
+            E.ENFORCE_MARKET_HOURS = True
+            _clock(11, 0, day=day)
+            feed.move("RELIANCE", 1285.0, ts=time.time() + NEW)
+            mis = user(5_000_000)
+            order(mis, F_R, "BUY", 2, product="MIS"); order(mis, F_RX, "BUY", 1, product="MIS"); order(mis, F_R, "SELL", 1, "SL", trigger_price=1200.0)
+            for p in db.query(Position).filter_by(user_id=mis.id).all():
+                p.opened_at = datetime.fromisoformat(f"{day}T11:00:00") - IST
+            db.commit()
+            os.environ["PT_SESSION_END"] = "1"
+            _clock(*before, day=day); run(engine.session_end_pass()); db.expire_all(); a = (lots_of(mis, F_R), lots_of(mis, F_RX))
+            feed.move("RELIANCE", 1285.0 * 0.97, ts=time.time() + NEW); bid = feed.prices[F_R]["bid"]
+            _clock(*after, day=day); engine._consumed.clear(); run(engine.session_end_pass()); db.expire_all(); b = (lots_of(mis, F_R), lots_of(mis, F_RX))
+            so = sys_orders(mis)
+            late_order = order(mis, F_R, "BUY", 1, product="MIS"); nrml = order(mis, F_R, "BUY", 1)
+            os.environ.pop("PT_SESSION_END", None)
+            hm = f"{after[0] - 12}:{after[1]:02d}"
+            ok(f"{label}: an intraday stock future (also the contract expiring that day) is held at {before[0] - 12}:{before[1]:02d}:{before[2]:02d} and squared off at {hm} pm, at the bid of that moment, no slippage",
+               a == (2, 1) and b == (0, 0) and len(so) == 2 and all(abs(o.fill_price - bid) < 0.011 and "slippage" not in o.reason and "fair" not in o.reason for o in so), f"{a} -> {b} {[(o.fill_price, o.reason) for o in so]} bid {bid}")
+            ok(f"{label}: from {hm} pm a new intraday order is refused, an overnight one is taken", isinstance(late_order, str) and isinstance(nrml, Order), f"{late_order} / {nrml}")
+            say(f"   {label}: intraday stock future lots (far month, expiring today) {a} at {before[0] - 12}:{before[1]:02d}:{before[2]:02d} -> {b} at {hm}:{after[2]:02d} pm; sold at {[o.fill_price for o in so]} (bid {bid}); "
+                f"charges {len(charges(mis))}; its stop: {[o.status + ' ' + (o.reason or '') for o in db.query(Order).filter_by(user_id=mis.id, order_type='SL').all()]}; new intraday: {str(late_order)[:70]}")
+            feed.instruments.pop(F_RX, None); feed.prices.pop(F_RX, None)
+    finally:
+        os.environ.pop("PT_SESSION_END", None)
+        for t in (I_R, F_R, F_RX):
+            feed.instruments.pop(t, None); feed.prices.pop(t, None)
+        feed._refcount.pop(F_R, None); BASE.pop("RELIANCE", None); MARKETS.pop("NSE stock", None); feed.und.pop("RELIANCE", None)
+        engine._basis.clear(); engine._fair_ut.clear()
+        for k in ("fresh_price_sec",):
+            set_setting(db, k, "0")
+        db.commit()
+        reset()
+
 
 BLOCKS = {"r1": block_r1, "r3": block_r3, "two": block_two, "stop": block_stop, "thin": block_thin, "open": block_open, "spread": block_open, "week": block_week,
           "hold": block_hold, "delay": block_delay, "stale": block_stale, "thinfut": block_thinfut, "expiry": block_expiry, "crowd": block_crowd, "race": block_race,
-          "mcall": block_mcall, "back": block_back}
+          "mcall": block_mcall, "back": block_back, "stockfut": block_stockfut}
 
 if __name__ == "__main__":
-    want = [a for a in sys.argv[1:] if a in BLOCKS] or ["r1", "r3", "two", "stop", "thin", "open", "week", "hold", "delay", "race", "stale", "thinfut", "expiry", "crowd", "mcall", "back"]
+    want = [a for a in sys.argv[1:] if a in BLOCKS] or ["r1", "r3", "two", "stop", "thin", "open", "week", "hold", "delay", "race", "stale", "thinfut", "expiry", "crowd", "mcall", "back", "stockfut"]
     done = set()
     for w in want:
         if BLOCKS[w] not in done:

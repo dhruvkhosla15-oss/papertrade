@@ -2673,6 +2673,26 @@ feed._refcount.pop(FF, None); feed._refcount.pop(FIX, None); engine.fair_sample(
 ok("fair price: when nobody watches the future any more its stock is no longer kept streaming", FS not in engine._fair_pins)
 # ==== end of the fair-price block ===========================================================================================
 
+# ==== 5 Dec 2026: a triggered stop takes the fair-price step too ============================================================
+feed._refcount[FF] = 1
+_set(db, "fair_gap_pct", "0.05"); _set(db, "market_slippage_pct", "0"); _set(db, "stock_fut_slippage_pct", "0"); db.commit()
+_spot(1000.0); _book(FF, 1001.9, 1002.1)
+for _ in range(engine.FAIR_WARM + 3):
+    engine.fair_sample()
+_so = engine.place_order(db, users["fair"], FF, "BUY", 1, order_type="SL", trigger_price=1002.5); stamp()
+_spot(1003.0); _book(FF, 1002.4, 1002.6)                  # the stock has jumped 0.3%; the future's book has moved one step only
+engine._consumed.clear(); run(engine._process_pending(FF, 1002.5)); db.expire_all(); db.refresh(_so)
+ok("fair price: a BUY stop one step above the price, triggered while the future's book is still 0.25% behind its stock, is filled at the fair 1,005.11, not at the old 1,002.60",
+   _so.status == "FILLED" and near(_so.fill_price, 1003.0 * 1.0021, 0.03) and "fair price: book 1002.60" in (_so.reason or "") and not engine.public_reason(_so.reason), f"{_so.status} {_so.fill_price} {_so.reason}")
+_spot(1000.0); _book(FF, 1001.9, 1002.1)
+for _ in range(3):
+    engine.fair_sample()
+_ss = engine.place_order(db, users["fair"], FF, "SELL", 1, order_type="SL", trigger_price=1001.5); stamp()
+_book(FF, 1001.3, 1001.5); _spot(999.4)                   # a calm fall: stock and future together
+engine._consumed.clear(); run(engine._process_pending(FF, 1001.4)); db.expire_all(); db.refresh(_ss)
+ok("fair price: a protective stop in a market that moves together is filled at the book price as before", _ss.status == "FILLED" and near(_ss.fill_price, 1001.3, 0.001) and _fq(FF) == 0, f"{_ss.status} {_ss.fill_price} {_ss.reason}")
+feed._refcount.pop(FF, None); engine.fair_sample()
+
 if __name__ == "__main__":
     print(f"\nWEEKLY SIMULATION: {checks['pass']} passed, {checks['fail']} failed")
     sys.exit(1 if checks["fail"] else 0)

@@ -11,6 +11,85 @@ account is rewritten, honest trading unchanged). Only a fix that cannot meet tho
 branch `security-fix/YYYY-MM-DD` for the owner.
 
 ## Waiting for the owner
+Branch `security-fix/2026-12-05` is waiting (three commits, each with its check; "put security-fix/2026-12-05 live", or
+name the one wanted). Cut from the main of 4 Dec (17d1723); on it: weekly simulation 6973 / 0 and run.sh without the
+browser part twice (daily check 347 / 0 and 348 / 0, Masters 92 / 0, timing 19 / 0, guard 54 / 0, no server error); the
+browser check was not run on it. All three are ways round the trading rules of 4 Dec, proven with coins on the copy:
+1. (5 Dec) A triggered STOP on a stock future takes the fair-price step like a market order (now: a buy stop one step above
+   the price, placed as the stock jumps, is filled at the future's old book: +2,196 coins on one lot where a market order
+   lost 1,529). Held because it changes the fill price of honest stops in a fast market, and the owner's words of 4 Dec
+   name market orders and limits the market has reached, not stops.
+2. (5 Dec) An order that would OPEN a position (a limit through the market, a stop entry) is not filled on a price that
+   reached us more than the allowed seconds behind the exchange; it waits for a price on time (now: +5,834 coins on one
+   NIFTY lot with the stream 8 s late, +17,097 with 10 s and 1%, where a market order lost). Exits, stop-losses for a
+   held position and the automatic closes are untouched. Held: it changes when honest resting orders fill, and how often
+   the live stream is late is not known to the audit: READ /api/admin/feed-lag (share of prices over 3 s) first. A
+   fuller variant (a fresh price is fetched for EVERY resting order, stops and targets too) was held by the release
+   reviewer and is kept as `tools/selftest/held/late_price_resting_fetch.patch`: before it can go, the owner must say what
+   a stop or target does when no fresh price can be had, and the pass must run on the fetched price itself.
+3. (5 Dec) A NEW position in a stock future whose usual gap to its stock is not known yet (a contract nobody was looking
+   at, the first 20 s after the opening or a restart, every month but the nearest) is refused for up to 30 s with "No
+   live price yet for this contract — try again in a few seconds" (now: filled at the book: +2,252 coins on one lot). A new
+   refusal for users: his decision and his words. Or keep every month of every stock streaming instead?
+Already gained on live? Possible only since 4 Dec about 2 pm, and for item 2 only while the live stream was late. The
+watched trader can carry on by using stop or limit orders or the next month's contract: look at his stock-future LIMIT /
+stop fills since then (such a fill's owner's note has no "fair price" line).
+New on 5 Dec, for his decision (not built):
+- (5 Dec) Fair price, for his decision: the remembered gap starts from one sample; if that sample is taken while
+  the future is behind its stock, the user's next sells are filled under the bid for about five minutes (2,400
+  coins on one lot in the test): start it only after 20 calm samples? A book more than 3% behind its stock is
+  treated as a data fault and the old book price is used: on a results day a stock can jump more than that.
+- (5 Dec) To look at on live: stock-futures fills of the watched account by LIMIT or stop orders, and in the next
+  month's contract, since 4 Dec 2 pm (the owner's note of such a fill has no "fair price" line).
+- Fair price when the future moves and the stock stands still (a stock at its circuit limit that still sends prices, or
+  the future simply leading): an honest SELLER was filled 2.03% under the buyers on the screen (1,283.65 with buyers at
+  1,310.30; 13,325 coins a lot), still 0.7% under two minutes later; a buyer the other way round. And for a few minutes
+  after any such episode buyers pay more than the offer (1,289.69 for 1,286.25). Nobody can gain from it. Wanted: a smaller
+  largest step (now 3%), no fair price while the stock's own last trade has not changed for some seconds, or leave?
+- Fair price, where it does not act (information): the first 20 seconds after 9:15 am, after a restart, and after the first
+  look at a contract that is not the nearest month (no gap memory yet); from 3:30 to 3:45 pm (the stock market is shut, no
+  stock price: read in the code, not run). There the fill is the book + 0.10% as before 4 Dec.
+- What a user's browser is sent with every price now includes the new marks "lag" (seconds behind the exchange) and, on a
+  fetched price, "fetched" (seen on the copy in the contract's price answer; no screen shows them, a program can read them).
+  A trader could read from them when our price is behind. Strip them from what users are sent?
+- Extends the 25 Nov item ("a stop reached when no buyer is visible is refused and deleted"): on a thin option with ONE lot
+  bid, a stop for 2 lots sold 1 (28.79) and the stop for the other lot was refused and deleted on the next price ("the bids on
+  the screen have already been taken": its own first lot had taken that bid). One lot left without a stop.
+- The live delay report (`/api/admin/feed-lag`) has not been read by the audit (no access): if it shows the stream more than
+  3 s late at times, limit orders through the late book could have been filled on late prices on 4 Dec (see the loophole above).
+- Unchanged, seen again: the automatic square-off at 3:26 pm sells a contract whose price has stopped at that old price
+  (1,740.25 for about 1,705.44; 3 Dec item (d)); an intraday order 19 s before 3:26 is squared off at once (4 Dec item 1).
+- Nothing new to decide from Risk. Figures added to items (c), (d) and (e) of 3 Dec (not raised again): on a stock
+  future the automatic square-off is now about 580 coins a lot (0.10%) plus the fair-price step better than the
+  user's own exit; eleven small square-offs, pop-ups and charges in 45 seconds at the Monday noon square-off of a
+  50x Crypto position.
+- Smaller (Technology): the owner's delay report calls its newest figures "last minute" although it keeps the
+  last 6,000 prices (a few seconds in busy hours): keep more, or other words? The fair price is not used in the
+  first 20 seconds after a restart nor on a contract nobody has watched for 20 seconds, and not at all when stock
+  and book are more than 3% apart: as wished?
+- (5 Dec) The owner's delay report of 4 Dec (how late the streamed prices are, minute by minute) has no screen:
+  it can only be read by a hand-made request. A card on Settings, or a line in the daily trading-watch message?
+- (5 Dec) A stock-future market order now fills about 0.11% away from the price the ticket shows (0.10% slippage
+  plus the fair-price step): a first RELIANCE lot opens 800 to 1,000 coins below zero and nothing says why (his
+  decision that a user sees the fill price only; noted so that questions from users are expected).
+- (5 Dec) Smaller: "Exceeds the exchange position limit of 100,000,000 contracts for USDINR" (contracts, not
+  lots; no word what to do); on the weekend of 5–6 Dec the ticket names the old 3:30 / 3:40 pm; the master's own
+  page shows nothing of a planned maintenance; light theme: "Carried forward from last week" and the Order Book's
+  "Exit of a carried position …" note are lime on cream (2.6 to 1; belongs to the brand-colour question of
+  2 Dec); "Cancel" on an Order Book card is 31 px high; the shortfall pop-up is headed "Position liquidated" when only a
+  part was sold and gives the price in dollars on a screen set to rupees; after 3:26 pm an intraday square-off line in the user's
+  Order Book reads "Auto square-off (intraday) · matched vs book: bid … / ask …" (the known book-prices item).
+- (5 Dec, small) A deleted account typed with its kept name ("name~deleted6") and its old password is answered
+  "Account frozen — contact your trainer" instead of "Wrong username or password". It cannot log in either way;
+  it goes with the 26 Nov question whether a deleted account's password hash should be wiped at deletion.
+- (5 Dec, release review) While the whole stream is more than 3 s late the fair price stands aside (since tonight a late
+  stock price is not used), so the fill is the book + 0.10% as before 4 Dec in exactly that condition: fetch the stock's
+  price fresh instead? The owner's Settings page has one more box since tonight ("a price that reached us more than this
+  many seconds behind the exchange is fetched fresh"): the setting existed since 4 Dec without one.
+- (5 Dec) The 30-second stalls fixed tonight were in the site since 14 Nov whenever an account traded Forex / Global:
+  the hosting's output would show requests answered together after half a minute. Nobody gained coins; a square-off
+  could be up to 30 s late.
+Older (the opening as it stood on 4 Dec):
 Branch `security-fix/2026-12-04` is waiting (two commits, each with its check; "put security-fix/2026-12-04 live", or
 name the one wanted). Cut from the main of 4 Dec; on it: weekly simulation and the short gates, see the Release
 section of 4 Dec.
@@ -401,6 +480,26 @@ activity record. `security-fix/2026-11-16` is on main since 16 Nov 2026; `securi
   with stop, target and an opening limit, seven markets; fails without the 3 Dec fix) and `back` (automatic closes
   while a feed is down and just back): 880 → 968 judged points.
 
+- Order guard (5 Dec 2026, read only): the fair-price rule is working: of the stock futures streaming for two minutes in
+  an open market, with prices arriving on time, at least one has its usual gap and its stock's live price (fails with the
+  stocks' prices stopped: 0 of 8; a note otherwise, also when prices arrive late: release review). `_fair_armed`.
+- Order guard (5 Dec 2026): a user is never shown the owner's note of a fill: seven kinds of note through the wording a
+  user gets, and the test accounts' own order list. `_owner_note`. Fails with the cut removed.
+- Books (5 Dec 2026, read only): a fill moved by the market slippage or the fair-price step stands at one price: order,
+  trade, last price of the owner's note, and a commission line of the ledger (orders with one trade, last 5 days, not
+  before 4 Dec 2026; two reads for the five days, any matching ledger line counts: release review). Bites with one
+  trade's price moved by 5 paise.
+- weekly_sim (5 Dec 2026): "fair price (late stock): …" (3); "fair price: a limit order that waits … takes nothing out of
+  the book"; "forex rates: remembering a conversion rate while the books are being written returns at once …"; "fair
+  price: the stock of 120 stock futures is found without walking the contract list once per future …".
+- site_check `ui_block_5dec` (5 Dec 2026): (1) owner's Settings: stock-futures slippage, fair-price fill and "a price may
+  arrive this late" each have a box that shows, saves and comes back as stored; (2) owner's user panel at 360: the Trading
+  access buttons inside their box on one line; (3) a maintenance pop-up still open when the maintenance is cancelled goes.
+- risk_moves `stockfut` (harness, not a daily check): fair price and 0.10% on a user's own stock-future order; automatic
+  closes at the book; 3:26 pm; late prices.
+- Waiting with their fixes on `security-fix/2026-12-05` (weekly_sim): "fair price: a BUY stop one step above the price …"
+  (2), "exchange lag: …" (3), "fair price: a market buy in a stock future that began streaming this second …" (6).
+
 ## Normal-working checks added to `site_check.py` (private copy, real browser)
 - 4 Dec 2026 (two, `ui_block_4dec`): the order ticket on a 360 / 375 wide phone: every figure of the market depth
   is inside its box (NIFTY, Crypto in rupees, Forex, Global); My Profile at 360: no amount of the P&L lines can
@@ -466,125 +565,137 @@ Each night: the 5 fresh ideas, plus the 10 rows that have waited longest. Add a 
 
 | # | Market | Order type | Account state | Market state | Last attacked |
 |---|---|---|---|---|---|
-| 1 | NSE future | market / exit | normal | open | 4 Dec |
-| 2 | NSE future | limit (marketable, far, double exit) | normal | open | 3 Dec |
-| 3 | NSE future | stop-loss | normal | open | 3 Dec |
+| 1 | NSE future | market / exit | normal | open | 5 Dec |
+| 2 | NSE future | limit (marketable, far, double exit) | normal | open | 5 Dec (limit through the offer in seven markets; on a late stream: fix waiting) |
+| 3 | NSE future | stop-loss | normal | open | 5 Dec (stop on a late stream: fix waiting) |
 | 4 | NSE option (thin) | market, book depth | normal | open | 4 Dec |
 | 5 | NSE option | stop-loss opening a short | normal | open | 3 Dec |
 | 6 | NSE option | limit, remainder | normal | open | 4 Dec (in part: the remainder seen on MCX and Currency strikes) |
-| 7 | NSE any | any | normal | shut / first instant of session | 4 Dec |
+| 7 | NSE any | any | normal | shut / first instant of session | 5 Dec |
 | 8 | NSE any | exit / new | normal | feed down / just back | 4 Dec |
-| 9 | NSE any | any | normal | expiry minute | 4 Dec |
+| 9 | NSE any | any | normal | expiry minute | 5 Dec (a STOCK contract at 3:43 to 3:45 pm on its expiry day) |
 | 10 | NSE future | market | normal | weekly cut-off in the same instant | 3 Dec |
 | 11 | NSE option | resting limit | at the 200-contract limit | open | 4 Dec |
-| 12 | BSE future | market / exit / limit | normal | open | 4 Dec |
+| 12 | BSE future | market / exit / limit | normal | open | 5 Dec |
 | 13 | BSE future | stop-loss + entry resting | frozen | open | 3 Dec (login dead, nothing opened in 45 s; the cancel at the fill not reached by hand) |
 | 14 | BSE option (thin) | market / limit | normal | open | 4 Dec |
-| 15 | BSE any | any | segment switched off | open | 26 Nov |
+| 15 | BSE any | any | segment switched off | open | 5 Dec (per-user switch on a copy with everything on; not with PT_ACCESS_ALL=0) |
 | 16 | BSE any | any | normal | shut / first instant / feed down | 4 Dec (also feed down) |
-| 17 | MCX future | market / exit / limit | normal | open | 4 Dec |
-| 18 | MCX future | intraday, stop-loss, flip | normal | open | 26 Nov |
-| 19 | MCX option (thin) | market / limit / stop-loss | normal | open | 4 Dec |
-| 20 | MCX future | any | normal | expiry (closing price) | 4 Dec |
-| 21 | MCX any | intraday | normal | square-off time / session end | 4 Dec |
-| 22 | MCX any | any | margin shortfall | open | 4 Dec |
-| 23 | Currency future | market / exit / limit | normal | open | 4 Dec |
+| 17 | MCX future | market / exit / limit | normal | open | 5 Dec |
+| 18 | MCX future | intraday, stop-loss, flip | normal | open | 5 Dec |
+| 19 | MCX option (thin) | market / limit / stop-loss | normal | open | 5 Dec (market, limit, stop by hand; the rest of a part-filled stop is refused on the next price: for the owner) |
+| 20 | MCX future | any | normal | expiry (closing price) | 5 Dec |
+| 21 | MCX any | intraday | normal | square-off time / session end | 5 Dec (3:26 pm, NSE / BSE; MCX and Currency untouched at that time) |
+| 22 | MCX any | any | margin shortfall | open | 5 Dec |
+| 23 | Currency future | market / exit / limit | normal | open | 5 Dec |
 | 24 | Currency future | market | normal | weekly cut-off in the same instant | 3 Dec |
-| 25 | Currency option (thin) | limit, remainder | normal | open | 4 Dec |
+| 25 | Currency option (thin) | limit, remainder | normal | open | 5 Dec |
 | 26 | Currency any | any | normal | last day after 12:30 | 4 Dec |
-| 27 | Currency any | any | segment switched off | open | 26 Nov |
-| 28 | Crypto perpetual | market / exit / limit | normal | open | 4 Dec |
+| 27 | Currency any | any | segment switched off | open | 5 Dec (as 15) |
+| 28 | Crypto perpetual | market / exit / limit | normal | open | 5 Dec |
 | 29 | Crypto perpetual | thousands of resting limits | normal | open | 2 Dec |
 | 30 | Crypto perpetual | resting stop + limit | normal | feed silent, then a gap | 4 Dec |
-| 31 | Crypto perpetual | leverage 1x then highest | normal | open | 26 Nov |
+| 31 | Crypto perpetual | leverage 1x then highest | normal | open | 5 Dec |
 | 32 | Crypto option | market / limit | normal | expiry time, delisting | 2 Dec (expiry; delisting not attacked) |
 | 33 | Crypto any | market | normal | weekly cut-off in the same instant | 2 Dec |
 | 34 | Crypto any | any | carried position after a cut-off | open | 2 Dec |
-| 35 | Forex | market / exit / limit | normal | open | 4 Dec |
+| 35 | Forex | market / exit / limit | normal | open | 5 Dec |
 | 36 | Forex | resting stop + limit | normal | feed silent, then a gap | 4 Dec |
 | 37 | Forex | leverage mix | normal | open | 2 Dec |
 | 38 | Forex | any | normal | weekend / Monday opening | 4 Dec |
 | 39 | Forex | any | conversion rate missing | open | 26 Nov (rate remembered; a rate never seen: not attacked) |
-| 40 | Global | market / exit / limit | normal | open | 4 Dec |
+| 40 | Global | market / exit / limit | normal | open | 5 Dec |
 | 41 | Global | resting stop + limit | normal | feed silent, then a gap | 4 Dec |
 | 42 | Global | resting orders | normal | daily break / holiday of one contract | 3 Dec |
-| 43 | Global | stop-loss + position | account deleted | open | 26 Nov |
-| 44 | Global | any | first login, password not yet changed | open | 26 Nov |
-| 45 | any | any | short of margin in the weekly grace time | Monday before noon | 4 Dec |
+| 43 | Global | stop-loss + position | account deleted | open | 5 Dec (Delete refused while a position is open; the delete after a square-off not attacked) |
+| 44 | Global | any | first login, password not yet changed | open | 5 Dec |
+| 45 | any | any | short of margin in the weekly grace time | Monday before noon | 5 Dec |
 | 46 | any | bought option | carried over a cut-off at a profit | open | 2 Dec |
 | 47 | any | exit bigger than the position | segment switched off | open | 3 Dec |
 | 48 | any | any | options-only-until-flat account | open | 26 Nov |
 | 49 | any | order above the exchange position limit, several resting | normal | open | 2 Dec |
-| 50 | any | intraday and overnight mixed at the fill | normal | open | 26 Nov |
-| 51 | any | automatic square-off | normal | first seconds of a session / feed silent | 4 Dec (opening second, feed down, silent and just back) |
+| 50 | any | intraday and overnight mixed at the fill | normal | open | 5 Dec |
+| 51 | any | automatic square-off | normal | first seconds of a session / feed silent | 5 Dec |
 | 52 | any | two logins of one account at once | normal | open | 2 Dec |
 | 53 | Crypto / Forex | any | normal | contract list missing after a restart | 2 Dec |
 | 54 | Crypto / Forex / Global | market | normal | book messages stalled, price messages flowing | 26 Nov |
 | 55 | any (visitor) | request with a slow body | no login | open | 3 Dec (by hand, two rounds, conclusive: a user's screen 6 ms median with 80 stuck requests) |
 | 56 | any (visitor) | price-socket message flood | no login | open | 3 Dec (by hand, two rounds, conclusive: a user's screen 10 ms median under about 240,000 pings a socket) |
-| 57 | Currency / stock / MCX | Exit and Master square-off of more than 500 lots | normal | open | 26 Nov |
+| 57 | Currency / stock / MCX | Exit and Master square-off of more than 500 lots | normal | open | 5 Dec (in part: 370 lots on the thin simulated book; above 500 not reached) |
 | 58 | Crypto / Forex / Global | add / reduce / flip | position opened above 50x before the cap | open | 26 Nov |
-| 59 | Master page | any address / spelling | visitor, user, dead Master logins | any | 4 Dec |
+| 59 | Master page | any address / spelling | visitor, user, dead Master logins | any | 5 Dec (121 addresses, 379 calls) |
 | 60 | any | stop + target + Exit at the same instant (Stop-loss / Target sheet) | normal | open | 2 Dec |
 | 61 | MCX / NSE future (thin) | market, held to expiry | normal | one side of the book empty at expiry | 2 Dec |
-| 62 | any | stop / target that only closes | Available Balance below zero (also weekly grace) | open | 4 Dec |
+| 62 | any | stop / target that only closes | Available Balance below zero (also weekly grace) | open | 5 Dec |
 | 63 | any (user) | own Excel / report several at once | normal, thousands of trades | open | 2 Dec |
 | 64 | any (user) | wrong current password in the change-password box | logged in | any | 2 Dec |
 | 65 | Crypto | market | normal | Sunday 23:59:57 to the cut-off run (fills held) | 2 Dec |
-| 66 | any | automatic square-off / margin call / intraday square-off | normal | feed down, silent, just back | 4 Dec (down, silent and just back) |
+| 66 | any | automatic square-off / margin call / intraday square-off | normal | feed down, silent, just back | 5 Dec |
 | 67 | bought option (NSE / BSE / MCX / Currency) + Crypto | automatic square-off | normal | restart, contract list not loaded | 2 Dec |
 | 68 | any expiring | settlement | normal | feed down at the expiry moment / underlying without a price | 4 Dec (feed down at the moment, index and MCX) |
-| 69 | any | position held over a close | normal | first seconds of a session: closing price until the first price (value, Available, square-off, weekly figure) | 4 Dec |
+| 69 | any | position held over a close | normal | first seconds of a session: closing price until the first price (value, Available, square-off, weekly figure) | 5 Dec |
 | 70 | NSE / BSE / MCX | any trade | first trade of the day | margin recorder asking the calculator | 25 Nov |
 | 71 | Crypto | Master's Reconnect twice / during the automatic rebuild | - | connection dropping | 4 Dec |
 | 72 | any (visitor, user) | Pulse row opening the future, Other expiries, Options | visitor / normal | any | 4 Dec |
-| 73 | any | position opened in the last minute before a close | normal | shut market, stray quote, weekly cut-off | 4 Dec (observed: opened 19 s before the MCX close, closing price 10 points above its fill) |
+| 73 | any | position opened in the last minute before a close | normal | shut market, stray quote, weekly cut-off | 5 Dec (in part: bought 34 s before a Currency expiry; across a weekly cut-off still not attacked) |
 | 74 | any (user) | report / Excel / lists with edge dates and other accounts' numbers | normal | any | 4 Dec |
 | 75 | Master page | account deleted, its number given to the next (Shadow Book peak margin) | deleted | any | 4 Dec |
 | 76 | Crypto option | market | normal | one side of the book empty; right after a reconnect | 4 Dec (in part: one-sided book not reachable) |
 | 77 | Crypto any | any | normal | contract left the list while still subscribed, then a reconnect | 4 Dec (in part) |
-| 78 | any | resting stop / target for the whole position | auto square-off takes part of it | open | 4 Dec |
+| 78 | any | resting stop / target for the whole position | auto square-off takes part of it | open | 5 Dec |
 | 79 | any | stop-loss bigger than the visible book | normal | thin book | 2 Dec |
-| 80 | any | hedged account (two contracts) | normal | first seconds of a session, one leg priced | 4 Dec |
+| 80 | any | hedged account (two contracts) | normal | first seconds of a session, one leg priced | 5 Dec |
 | 81 | Crypto perpetual | resting stop | normal | price message before book message | 4 Dec (unchanged: waiting on the owner's reading of the live note) |
-| 82 | Masters | deposit / withdraw / new user / stock change fired at the same instant | master, owner | any | 26 Nov |
+| 82 | Masters | deposit / withdraw / new user / stock change fired at the same instant | master, owner | any | 5 Dec |
 | 83 | Masters / owner | coins moved at the instant of that user's own fill | normal | open | 26 Nov |
-| 84 | Masters / owner | delete a user as his order fills | normal | open | 26 Nov |
+| 84 | Masters / owner | delete a user as his order fills | normal | open | 5 Dec |
 | 85 | any (thin) | stop-loss AND target on one position, one of them filled in part | normal | open | 2 Dec |
-| 86 | any (thin) | Master's / master's Square off: part or nothing can be closed, user has a stop | normal | open | 4 Dec |
-| 87 | NSE / MCX two contracts | none (the margin pass) | hedged, or two losers | first 30 s of a session | 4 Dec |
-| 88 | Masters | a master's users all on one side, 10% step | master's stock 0 | open | 4 Dec |
+| 86 | any (thin) | Master's / master's Square off: part or nothing can be closed, user has a stop | normal | open | 5 Dec |
+| 87 | NSE / MCX two contracts | none (the margin pass) | hedged, or two losers | first 30 s of a session | 5 Dec |
+| 88 | Masters | a master's users all on one side, 10% step | master's stock 0 | open | 5 Dec (on the master's own page, 10% gap) |
 | 89 | any | master's user deleted in the running week | deleted | real Sunday cut-off | 26 Nov |
-| 90 | Currency future | expiry | normal | spot-rate connection not up at 12:30 | 26 Nov |
+| 90 | Currency future | expiry | normal | spot-rate connection not up at 12:30 | 5 Dec |
 | 91 | Masters pages | names / notes with markup; another book's user by number on every master address | master, owner, user, visitor | any | 4 Dec |
 | 92 | every market | stop / target / oversized exit / opposite order resting; own part-sale, rebuild, flip | normal | open | 2 Dec |
 | 93 | Masters | withdrawals fired together from a user with a losing position | master | open | 2 Dec |
 | 94 | any | flip with the old position's stop and target resting | normal | open | 4 Dec |
-| 95 | any (thin) | margin call with a stop and a target resting | normal | gap, thin book | 4 Dec (fix released; proven in seven markets, thin book) |
-| 96 | any expiring | expiry commission (future, option in the money, worthless option, master's book) | normal | expiry | 2 Dec |
+| 95 | any (thin) | margin call with a stop and a target resting | normal | gap, thin book | 5 Dec |
+| 96 | any expiring | expiry commission (future, option in the money, worthless option, master's book) | normal | expiry | 5 Dec |
 | 97 | any | account named like the daily check's own (`zz-probe-…`) created by a master or the owner | hidden, outside the rules | any | 3 Dec (hole closed) |
-| 98 | any | order / Exit: connection dropped, second login, Exit against a square-off or own stop inside the 1.5 s wait | normal | open | 4 Dec (fix released; attacked from two presses, two logins, square-off, own stop) |
+| 98 | any | order / Exit: connection dropped, second login, Exit against a square-off or own stop inside the 1.5 s wait | normal | open | 5 Dec |
 | 99 | any | close inside the holding time: limit, stop, flip, Exit, intraday product, order placed first, sell-and-rebuy of old lots | normal | open | 4 Dec |
 | 100 | NSE / BSE / MCX / Currency future | stop-loss entry or resting limit | normal | thin contract (wide book, no trade lately) | 3 Dec (fix waiting) |
-| 101 | NSE / BSE / MCX / Currency | market, Exit, resting limit / stop, automatic square-off | normal | one contract's price late, no fresh one to be had | 3 Dec (square-off on the old price: for the owner) |
+| 101 | NSE / BSE / MCX / Currency | market, Exit, resting limit / stop, automatic square-off | normal | one contract's price late, no fresh one to be had | 5 Dec (with the exchange-lag rule: unchanged, for the owner) |
 | 102 | NSE / BSE index contract | any | normal | expiry day 3:30-3:45 pm (stopped, waiting for the average); restart / cut-off / margin shortfall inside the wait | 4 Dec |
 | 103 | Currency | intraday | normal | last day 12:15-12:30 | 4 Dec (released rule proven by hand) |
 | 104 | Masters | Square off on own user | master | inside the holding time, price late | 3 Dec (for the owner) |
-| 105 | any | fill with slippage | user, master, owner | what each of them is shown (answers, socket, Excel) | 4 Dec |
+| 105 | any | fill with slippage | user, master, owner | what each of them is shown (answers, socket, Excel) | 5 Dec (stock-future slippage, fair-price and price-age lines included) |
 | 106 | any | account created with the name mark of another account's deletion | master, owner | any | 4 Dec (hole closed) |
 | 107 | NSE / BSE / MCX / Currency | order on a late contract, charts | normal | broker not answering | 4 Dec (fixed) |
 | 108 | Currency / Crypto / Forex / Global (thin) | exit limit or stop filled in part, more than half | normal | open | 4 Dec (record fixed) |
-| 109 | NSE / BSE / MCX / Currency | intraday order in the last minute before the square-off time | normal | hours enforced | 4 Dec (fix waiting) |
+| 109 | NSE / BSE / MCX / Currency | intraday order in the last minute before the square-off time | normal | hours enforced | 5 Dec (3:26 pm: unchanged, fix still waiting) |
 | 110 | Crypto / Forex / Global | any | normal | feed silent: what the screen says (bar, chip) | 4 Dec (fix waiting) |
 | 111 | MCX future / option | expiry | normal | feed down across the close, back after it | 4 Dec (for the owner) |
 | 112 | any | several stop / target orders for one position (above 500 lots or the freeze quantity) | partial margin call / square-off | thin book | 4 Dec |
-| 113 | Crypto / Forex / Global / NSE | automatic square-off seen on the screen at 360 | normal | gap 0.3% / 0.6% / 10% | 4 Dec |
-| 114 | any | market / stop-loss / target / flip / Exit inside the 1.5 s wait; a round of margin calls | normal, at the margin edge | server killed (kill -9) and restarted | 4 Dec |
+| 113 | Crypto / Forex / Global / NSE | automatic square-off seen on the screen at 360 | normal | gap 0.3% / 0.6% / 10% | 5 Dec (two losers, two pop-ups in a row; the weekly warnings in Crypto) |
+| 114 | any | market / stop-loss / target / flip / Exit inside the 1.5 s wait; a round of margin calls | normal, at the margin edge | server killed (kill -9) and restarted | 5 Dec |
 | 115 | any | Master's Square off of a master's user (stop + target + waiting entry) | master's user | open | 4 Dec (books only) |
 
-Next in line (oldest), written 4 Dec: 70 (25 Nov; the simulated feed has no margin calculator), 73 across a cut-off,
-then the 26 Nov rows: 15, 18, 27, 31, 39, 43, 44, 48, 50, 54, 57, 58, 82 to 84, 89, 90. Rows 15, 27, 48 need
-`PT_ACCESS_ALL=0`.
+| 116 | NSE / BSE stock future | market, limit through the book, stop entry, exit | normal | stock moved, future's book behind (fair price) | 5 Dec (stop entry: fix waiting) |
+| 117 | NSE / BSE stock future | market / limit | normal | contract not streamed before, first 20 s after the opening or a restart (gap not yet known) | 5 Dec (fix waiting; opening and restart read only) |
+| 118 | NSE / BSE / MCX / Currency | limit through the market, stop entry, resting stop-loss / target, market | normal | stream late against the exchange (exchange-lag rule) | 5 Dec (fix waiting; fuller variant kept as a patch) |
+| 119 | NSE / BSE | intraday market, limit, stop, flip, expiring index contract | normal | 3:25:57 to 3:27 pm from 7 Dec | 5 Dec |
+| 120 | NSE / BSE stock future | sell after a buy | normal | gap memory learnt while the book was behind (first sample) | 5 Dec (for the owner) |
+| 121 | NSE stock future | market (buy and sell) | normal, owner's and master's user | fair-price fill in the books (trade, ledger, P&L, Excel, Shadow Book, who sees the note) | 5 Dec |
+| 122 | Crypto (thin) | margin call for 2,104 lots across levels | 50x | gap 2.6% | 5 Dec (books only) |
+| 123 | NSE / BSE stock future | market, limit reached, Exit | normal | stock price late / stopped / standing still (circuit); opening seconds; expiry day | 5 Dec (late stock price: fixed; standing stock: for the owner) |
+| 124 | NSE / BSE stock future | limit waiting for the fair price | another user buying | standing thin book | 5 Dec (fixed) |
+| 125 | NSE stock future | market, Exit, automatic square-off, margin call, intraday 3:26 pm | normal | stock moved, book standing still; prices late from the exchange | 5 Dec |
+| 126 | Forex / Global | any fill | account holding a Forex / Global position | the once-a-minute save of the conversion rates falling inside the fill | 5 Dec (fixed) |
+
+Next in line (oldest), written 5 Dec: 70 (25 Nov; the simulated feed has no margin calculator), 73 across a cut-off, then the
+26 Nov rows 39, 48 (needs `PT_ACCESS_ALL=0` and the "options kept while held" mark), 54, 58, 83, 89; then the 2 Dec rows
+29, 32, 33, 34, 37, 46, 49, 52, 53.
 
 ## Nightly rotations (so the next night knows where to go on)
 - Technology alarm: job stopped (19 Nov), disk low (20 Nov), backup bad (21 Nov), domain renewal (25 Nov) → next: job stopped → disk low → backup bad. 26 Nov: job stopped → next: disk low → backup bad → domain renewal.
@@ -718,6 +829,97 @@ then the 26 Nov rows: 15, 18, 27, 31, 39, 43, 44, 48, 50, 54, 57, 58, 82 to 84, 
   intraday position at once and makes the period views meaningless (use own_clock.py); wait 4 s after a first
   visit of the user app before scripting (it reloads itself once); the page's drop-downs are `.tselb` / `.tselo`.
 
+- 5 Dec 2026 (not a Sunday night: restore drill and 300 users on Sunday night 6 Dec; the 300-user test should hold
+  Forex / Global positions: it would have shown the 30-second stall fixed tonight). Alarm: job stopped → next: disk low →
+  backup bad → domain renewal. P6: reconnecting → next: silent. U3: the maintenance notice → next: weekly settlement,
+  shortfall, liquidation, the Monday 9:15 reminder.
+  Load (quiet machine, 2 processors, 100 users, before the officers started): screens 16 ms, orders 1,583 ms median (95%
+  under 463 / 2,095 ms), 46 a second, no server error. Compare the next night with 16 / 1,583.
+  Method (coordinator): five officers' agents, each in its own worktree and isolated copy, briefed from one file; the
+  release reviewer saw the diff and the claims only. NEVER use pkill outside isolated.sh (one officer did, for his own
+  weekly_sim; nobody else's run was hit). When a revert or a cherry-pick stops on a conflict, look at EVERY file before
+  continuing (a conflict marker in engine.py was nearly committed on the waiting branch). The daily check's pass count
+  moves by a few between runs (conditional lines): compare the failed count.
+  Technology / Risk:
+  - Technology alarm: job stopped (5 Dec, on the new fair-price job) → next: disk low → backup bad → domain renewal.
+  - Risk, next night: the holding time through the screens in a gap; two losers in Forex / Global on the screen; the
+    master's weekly card and Weekly Record after a gap; a stock future's expiry day (3:26 pm intraday, 3:45 pm stop)
+    on the moving clock with a margin shortfall inside it.
+  - Technology, next night (Sunday 6 Dec): restore drill and 300 users; the 300-user test with Forex / Global
+    positions held (the 30-second stall would have shown there); an hour-long session for memory.
+  - Method: keep an event-loop recorder in every long session (a task that sleeps 0.1 s and writes its overshoot
+    every 30 s, plus a thread that dumps every stack with `faulthandler` when the loop is silent for 2.5 s): it
+    found the 30 s stall and named its cause in one run. A driver that journals every request before it is sent
+    makes "answered = in the books" a subtraction. The stand-in exchange's `/debug/shift` of −1.2% on a 78% used
+    50x account gives a shortfall square-off, not a margin call. `own_clock.py` restarted at 09:14:25 and 11:59:15
+    reaches the Monday reminder and the noon square-off in under a minute each (a stage that ends before the minute
+    turns sees nothing: wait at least 60 s). The harness needs `feed._refcount[token] = 1` and 20 samples before a
+    stock future has a fair price. Python here is 3.13 (`cgi` is gone); `python3.12` is on the machine for compiling.
+  Security:
+  - Security deep area 5 Dec: the four commits of 4 Dec (fair price, stock-future slippage, exchange lag, 3:26 pm),
+    rows 15 / 27 and the Masters races 82 / 84 → next: `PT_ACCESS_ALL=0` proper with row 48; 83 again (keep the
+    answers); the fair-price rule after a real restart and at a real 9:15 on the own clock; the gap memory under a
+    one-sided or crossed book; what else fills a resting order without asking the order guard (fresh price, thin
+    future, lag) in Currency and MCX; the 2 Dec rows.
+  - Method: `moving_clock.py`: `S.gap(token, 1 / 1.006)` together with `S.move(name, 1.006)` holds a future's book
+    still while its stock jumps (what the fair-price rule is for); `feed.refresh_quote` can be replaced by a function
+    that returns the unscaled book to stand in for the broker's fresh quote; `late=8` on the test address makes the
+    stream late. The simulated stock futures expire 8 / 15 / 22 Dec and share one name: tell them apart by number;
+    start the clock on Mon 7 Dec. On the moved clock every intraday position counts as "from an earlier day" and is
+    squared off at the next pass (also MCX). A wrong-password test locks the NAME for five minutes for every new
+    device: run it last, with its own X-Forwarded-For. Gates run from an exported copy of a branch
+    (`git archive <branch> | tar -x`) so that the worktree can move on.
+  Accounts:
+  - Accounts commission settings used 5 Dec: 0.039 / 0.14 / 12 / 0.054 / 0.0069 / 31 / 0.09, MCX futures 0.021, then
+    0.046 / 0.11 / 14 / 0.067 / 0.0053 / 23 / 0.13, MCX futures 0.019; slippage 0.02 then 0.03; stock futures 0.10
+    then 0.07. Take others next night.
+  - Next for Accounts: a copy on its own clock again (Daily across a real midnight, read in a browser; all seven
+    days); the Exit button with a stop filling inside its wait; the average for SENSEX and a stock contract (needs
+    `feed.expiry_avg`, so the in-process `moving_clock.py`); the full comparison in the minute after a cut-off and
+    on a holiday; crypto options; a fair-price fill on a LIMIT order (kept waiting, then filled) in the books.
+  - Method: (1) a real fair-price fill on the copy: raise "last trade within" to 900 s, stop the stock future's
+    price with the test switch, wait until its stock has moved 0.11% or more, send a market order in the direction
+    the move favours (4 fills in about four minutes of tries; the switch with `stop=false` does NOT start the price
+    again, only the next order's fresh-price fetch does). (2) Keep each test login's cookie and reuse it: five
+    wrong tries lock the name AND the caller's address for five minutes, the owner's login included. (3) After a
+    restart the simulated NSE / MCX feed starts its prices afresh while a position keeps its last mark: on an
+    expiry-night restart a future settles on the kept mark and its options on the new run's price. (4)
+    `PT_HOLIDAYS_JSON` makes a holiday on a pretend weekday. (5) With `PT_FAKE_NOW` on another date than the real
+    one a period "ending today" leaves the open positions out (exactly the open result per account): do not judge
+    period views there. (6) Expiry trades have no order and no mirror fill: join on them separately; the Excel P&L
+    Statement carries one "OPEN POSITIONS" row without a price. (7) One command may run 10 minutes: start every
+    script that waits detached and read its output file.
+  Price:
+  - P6: reconnecting (each feed in turn) → next: silent (crypto and forex; the simulated NSE / MCX feed cannot be silenced).
+  - Price, next night: the fair price on a real morning opening by the own clock (9:15:00 to 9:15:20, no gap memory) and on an
+    expiry day's last 15 minutes with the stock really shut; the fresh-price fetch for RESTING orders against a slow or failing
+    stand-in broker (twenty contracts late at once: how long a stop waits); row 73 across a weekly cut-off; row 18; a Global
+    daily break; crypto option expiry.
+  - Method: to make a stream "late" faithfully, set `feed.late[token]` and wrap `feed.refresh_quote` so that it answers with
+    the exchange's REAL price (the simulated fresh quote is the old price re-stamped); a standing book needs fixed quantities
+    (the simulated book re-draws its quantities every half second, which hides anything that eats a book); `run.sh`-style
+    scene launcher must NOT wipe the data folder when the scene is a restart on the same database; the three December
+    contracts of one name are told apart by number only (two keys collided in one of tonight's tables); a fair-price test
+    needs 25 s of streaming first and the holding time (60 s) before the sell side.
+  UI / User experience:
+  - UI studied 5 Dec: owner's Users + user panel, Weekly Settlement, Settings (trading access, order guard, Site
+    health, activity record); user Watchlist, Positions (carried), Ledger, Order Book cards, Stop-loss / Target
+    sheet, pop-ups (360 / 412 / 820 / 1440, dark and light) → next: Master Shadow Book, Performance, dashboard
+    filters, Masters section, the master's own page; user Market, option chain, tickets in every market, P&L,
+    Account, Pulse.
+  - U3 5 Dec: the maintenance notice, the weekly pop-up, the shortfall square-off → next: a full margin call
+    (liquidation), the Monday 9:15 reminder; then Master's message, access switch, install banner.
+  - Method: the owner's page asks for the two-step set-up before anything shows: set it up through the API first
+    and log the browser in with the code (not on an own-clock copy: the code follows the real clock, leave it off
+    there); `own_clock.py` is the tool for the intraday square-off (with `moving_clock.py` an intraday position
+    counts as "from an earlier day" and is closed within the minute); the browser's own clock is moved with an init
+    script that shifts `Date` by the copy's `clock_offset` (Playwright's `clock.install` stops the page);
+    `wait_for_function` needs an arrow function (the page forbids evaluating a string); the fair-price step is
+    reached over HTTP by stopping the future's stream (`/api/admin/test/stale?token=`) and ordering once the stock
+    has moved 0.09% (about 40 s); switching the holding time from 0 to 60 on a copy sends the one-time "New rule"
+    pop-up; contact sheets (several phone screenshots side by side in one image) make reading by eye five times
+    faster; the browser check alone on a fresh copy takes about 7 minutes of run.sh's 10-minute limit.
+
 ## What confuses a new user (started 19 Nov 2026; work down it)
 1. No Stop-loss or Target button on a position (the way is Add → SELL → Stop-loss), and the position card does not
    show that a stop or target is resting.
@@ -788,6 +990,20 @@ then the 26 Nov rows: 15, 18, 27, 31, 39, 43, 44, 48, 50, 54, 57, 58, 82 to 84, 
     "Cancelled — position closed" although the position was turned round.
 52. (4 Dec) The Order Book lists the newest 200 orders: an older stop still waiting is on no list; and an intraday
     order after the square-off time leaves no line while one refused for too few coins leaves a REJECTED line.
+53. (5 Dec) A first stock-future BUY shows a loss of about 0.11% at once (ticket 1,286.35, fill 1,287.74, −795 on
+    one RELIANCE lot) with no word that market orders in stock futures fill a little worse than the book.
+54. (5 Dec) "Exit" on a position does not exit: it opens the ticket on SELL and the red SELL button must be found
+    below the depth (one scroll on a 360 phone).
+55. (5 Dec) "Exceeds the exchange position limit of 100,000,000 contracts for USDINR": contracts or lots?
+56. (5 Dec) On a weekend before a change of timing the ticket names last week's square-off and closing times.
+57. (5 Dec) A limit buy that the screen's offer has plainly reached does not fill when the fair price is above it; the
+    order stays "OPEN" with no word why (the owner chose that a user sees fill prices only).
+58. (5 Dec) An order in a stock contract at 3:45:05 pm on its expiry day is refused as "The NSE market is closed right
+    now — it opens again on Wednesday at 9:15 am", not as expired.
+59. (5 Dec) At a Monday noon square-off of a large 50x position a user gets a row of "Position liquidated" pop-ups
+    (eleven in 45 seconds in the test), each to be closed with OK.
+Answered 5 Dec: the 26 Nov item "a second square-off notice arriving while the first pop-up is open only shows at the
+next opening of the app" (it now shows by itself 1.5 s after OK). Seen again unchanged: 8, 13, 16, 24, 25, 32, 40, 49, 50.
 Answered 4 Dec: item 27 (a user frozen while in the app is taken to the login page with "Account frozen — contact
 your trainer"). Seen again unchanged: 3, 6, 8, 16, 24, 25, 37, 40, 43.
 Answered 3 Dec: none of 1 to 33 (seen again unchanged: 2, 3, 4, 7, 8, 12, 13, 16, 24, 25, 32).
@@ -800,6 +1016,647 @@ one's own position refused with 'need ₹0.00' while short of margin" was fixed 
 All of these are layout or feature changes: under "Waiting for the owner".
 
 ## Findings
+
+### 2026-12-05 (officers' nightly audit, night of 4 → 5 Dec) — three ways round the trading rules of 4 Dec found, fixes waiting on `security-fix/2026-12-05`; a 30-second stall of the whole site (in the code since 14 Nov) and six smaller faults fixed and live
+Self-test at the start (main 17d1723): safety check 348 / 0, browser check 333 / 0, Masters check 92 / 0, timing 19 / 0,
+guard 54 / 0, weekly simulation 6962 / 0, no server error. Counted as "recent": the four commits released on 4 Dec after
+the last audit (819a533 arrival time and delay of streamed prices, exchange-lag rule, delay report; da576f5 fair-price
+fill and 0.10% slippage for stock futures; be25389 intraday square-off at 3:26 pm from 7 Dec; b2b15a7 no provider name
+in the order sheet's source). Five officers' agents worked side by side, each in its own worktree and isolated copy
+(Security + C1; Accounts + C2 to C4; Price; Technology + Risk; UI + N2 + User experience); the coordinator ran the start
+gates, the load test on a quiet machine, pip-audit and the search for secrets before they started, merged, had the
+result reviewed by a fresh agent, acted on its verdict and ran the final gates. Not a Sunday night: no restore drill, no
+300-user test (both due Sunday night 6 Dec). The opening rule of this log already carries the wording of 12 Nov.
+Coordinator's own: pip-audit 2.10.1: the same three reports in the one library the price-feed client pins, nothing new,
+nothing upgraded. Secrets: all 550 commits of every branch searched for keys, tokens and passwords: none (one named fake
+in the restore drill). Load, 100 users for 60 s on a fresh copy: LOAD RESULT OK, screens 16 ms, orders 1,583 ms median
+(4 Dec: 18 / 1,618), 46 requests a second, no server error, the safety check after it 348 / 0.
+
+**N2, recent changes used for real** (UI officer; five isolated copies: plain with 9 accounts; the copy on its own
+running clock Tue 8 Dec 15:24 and Fri 4 Dec 15:28 for the square-off; own clock Mon 7 Dec 09:13 with
+`PT_ACCESS_ALL=0`; every case through the real order door, then looked at in a real browser at 412 and 1440):
+- Late prices (819a533), by the test hook `late=` on NIFTY: a price 2 s behind the exchange (3 allowed) fills with
+  no fetch, owner's note "… price 0.5s old, 2.0s behind the exchange on arrival"; 5 s behind: one fresh fetch,
+  note "… price 0.0s old, fetched fresh"; the setting at 0: no fetch, note "… 5.0s behind the exchange on arrival";
+  5 s behind and no fresh quote to be had: refused after 1.51 s with "The price of this contract is a few seconds
+  old and is being updated — please try again in a moment". The user's Order Book line, toast and Excel carry the
+  fill price only in all four. The setting clamps (−5 → 0, 999 → 60, "abc" refused), and each change is written in
+  the activity record ("price may arrive this late from the exchange (seconds): 3 → 5").
+  **The setting had NO box on the owner's Settings page** (it could only be changed by a hand-made request):
+  FAULT, fixed, see UI. **The owner's delay report (`/api/admin/feed-lag`) has no screen**, and on the private copy
+  it answers only "not supported" (the simulated feed has no report), so its content was NOT seen tonight (the
+  real-feed part is covered by timing_check): for the owner, below.
+- Stock futures (da576f5): RELIANCE future market BUY: owner's note "market slippage 0.1%: 1287.10 → 1288.39",
+  NIFTY and GOLD stay 0.02%. Fair price reached by hand: the future's stream stopped, the stock walked +0.09% in
+  38 s, market BUY: owner's note "matched vs book: bid 1287.25 / ask 1287.35; fair price: book 1287.35 → 1288.32
+  (underlying 1287.66, book 0.08% behind); market slippage 0.1%: 1288.32 → 1289.61; price 0.0s old"; the user's
+  Order Book card, toast ("BUY RELIANCE26DECFUT FILLED @ 1289.61"), ledger line and all Excel sheets show 1,289.61
+  and nothing of the step; a master's panel of his user likewise. Settings page, by real typing at 1440: both
+  boxes show the stored figure, 0.25 / 0.08 typed and saved are kept through a reload, −1 / 99 come back as 0 / 5,
+  an emptied box is saved as 0 (the known item of 3 Dec). The fair-price box said "behind its stock or index";
+  index futures are never filled that way: label corrected with the fix below. Seen as a new user: the ticket
+  shows the selling price 1,286.35 and the fill is 1,287.74, so the first stock-future position opens about 800 to
+  1,000 coins a lot below zero with no word why (the known "estimate ignores the slippage" item, five times larger
+  for stock futures since 4 Dec).
+- 3:26 pm (be25389), own clock Tue 8 Dec (an index expiry day): intraday buys at 3:24 fill in NIFTY (expiring
+  today), BANKNIFTY, SENSEX, RELIANCE and GOLD; every ticket says "Squared off at 3:26 pm if still open" (the
+  expiring NIFTY contract "Cancelled at 3:30 pm", the others 3:45 pm, GOLD 11:45 / 11:55 pm); **at 3:26:00 the
+  four NSE / BSE intraday positions were squared off in the same second**, a resting intraday limit was cancelled
+  ("Cancelled — intraday square-off"), GOLD stayed and still took an intraday order; from 3:26:01 a new intraday
+  order is answered "Intraday orders are closed for today …" on the screen (readable about 8 s), an Overnight
+  order fills. Own clock Fri 4 Dec: the ticket says 3:30 pm / 3:40 pm, intraday fills at 3:28, squared off at
+  3:30:00, refused from then: the old time holds before 7 Dec. Seen: on Sat / Sun 5–6 Dec the ticket still names
+  the old times (3:30 / 3:40) although the next session is Monday's (nothing can be ordered then; it corrects
+  itself at Monday 0:00). No server error in either scene.
+- No provider name (b2b15a7): every page and script a visitor, a user and a master are sent (user page, small login
+  page, both service workers, manifest, chart script) and 22 answers of the user's and master's calls searched
+  for eleven names: none ("Delta" only as the option figure and in the chart library's scroll code).
+- New checks: the three Settings boxes (with the fix), below. The others carry their own.
+
+#### Technology
+- T1: fresh copy answers after 1.3 s, 0 tracebacks, /healthz 200; after 11 minutes all ELEVEN jobs beating (the
+  eleventh is new: "Fair price of stock futures"), today's backup passes its check. **Alarm of the night JOB STOPPED,
+  forced on the new job** (its loop made silent from second 200 to 460 on the copy, a stand-in message service):
+  ONE message at 361 s "a background job has STOPPED: Fair price of stock futures …", Site health "not running",
+  /healthz stays 200 (not a core job: the site stays open), no second message while it lasted; at 481 s ONE
+  message "… is running again". Seen twice (two sessions). While that job is silent the fair-price rule switches
+  itself off after two minutes (stock futures fill at the book, with their 0.10%): the alarm is how the owner knows.
+- **FAULT, FIXED, live tonight: the whole site answered nobody for 30 seconds,
+  now and then, while accounts trade Forex / Global.** Found by the event-loop recorder during the forced-restart
+  session: every request sent at 585.7 to 589.1 s was answered together at 618.1 s; processor idle. Cause (stack
+  taken during the stall): once a minute the Forex conversion rates are saved for after a restart, through a
+  database connection of their own, from wherever a Forex / Global position is valued — also in the middle of an
+  order's fill, when the books are already being written. The save waited for the fill, the fill for the save, until
+  the database gave up after 30 s; nothing was logged and that minute's rates were not saved. In the code since
+  14 Nov. *Before:* 3 stalls of 30.1 to 30.4 s in two 11-minute sessions (12 accounts, 3 of them in Forex /
+  Global, 1,300 fills each): no order, no price, no automatic square-off in that half minute. *Fix:* the rates are
+  saved by a thread of their own (in memory they are there at once, as before). No price, margin or fill changed.
+  *After:* the same session once more, 11.7 minutes, 1,375 fills: the longest pause 81 ms, no stall, the rates saved. Check: weekly_sim "forex rates: remembering a conversion rate while the books are being
+  written returns at once …" (fails on the unfixed code: "took 30.2s, saved None"). Real users: nobody gained or
+  lost coins by it; whoever traded in such a half minute waited, and a square-off came up to 30 s late. Read in
+  the code, not changed: the crypto side saves its dollar rate the same way, but from its own price messages,
+  not from inside a fill (no stall came from there in four sessions).
+- **FAULT, FIXED, live tonight (small): about two seconds without an answer after every start.** The new
+  fair-price job asked for the stock of each stock future in turn and each answer walked the whole contract
+  list (the stocks stand at its end): about 700 walks of about 90,000 contracts in one go, at the first sample
+  after a start or the morning's contract load. Measured on a list of that size: 1,790 ms before, 8 ms after
+  (one walk for all names; the same stock is found). Check: weekly_sim "fair price: the stock of 120 stock
+  futures is found without walking the contract list once per future …" (fails on the unfixed code: 120 walks).
+  The copy cannot show it (its list holds four stocks); nobody affected but by the pause.
+- **Forced restart (kill -9) with every guard rule ON, four kills, all through the order door:** (a) mid-trading, 12
+  accounts (three at the margin edge), eight contracts in seven markets, coin gifts running: 1,683 answered orders
+  (992 market, 199 stop-loss, 157 target, 139 flips, 196 Exits) all in the books as answered, none twice; 376
+  refusals each with its one REJECTED line; 4 cut off inside their wait: none in the books; 264 of 264 gifts;
+  answering 1.0 s after the start; 12 of 12 resting stops / targets kept; 1,327 FILLED orders = 1,327 trades;
+  positions = sums of trades (24); 2,206 ledger lines unbroken; integrity and foreign keys clean at the kill and
+  after; the same session twice more (for the stall above): 5 and 7 orders cut off, none in the books, books
+  clean. (b) **STOCK futures under the new rules**: 6 accounts on one stock future whose every price arrives 8 s
+  late (each order waits for a fetched price) while the stock jumps 0.3% every 5 s with the future's book standing
+  still: 420 answered orders, 342 fills — 336 on a price fetched fresh, 61 at the fair price, all with the 0.10%;
+  killed with a market order, a flip and a gift in the air: none of the three in the books; 99 of 99 gifts; one
+  trade per fill, ledgers unbroken, books clean; answering 1.0 s later; old logins valid; a stock-future order by
+  each account fills after the restart. To know: after any restart the fair price is not used for about the
+  first 20 seconds (the usual gap is learnt again), nor ever for a contract nobody has watched for 20 s.
+- T2 (coordinator, quiet machine): 100 users 60 s LOAD RESULT OK, no server error, screens 16 ms, orders 1,583 ms
+  median, 46 a second (4 Dec: 18 / 1,618).
+- T4: the four commits change engine.py, main.py, watchdog.py, feed/kite.py and mock.py: no package
+  (requirements.txt untouched), no table or column, four new environment settings all with defaults, one new
+  background job, one new owner's address. Every changed file compiles under Python 3.12. **Proven on a database
+  made by the code of ebc074e** (5 accounts, one closed out and deleted, 177 fills in nine contracts of seven
+  markets, 30 resting stops / targets, two guard settings changed by the owner): tonight's code starts on it in
+  0.9 s, 0 tracebacks, schema identical, every old row of all 12 tables identical (but the time stamp of a
+  conversion rate), old logins valid; **the three new settings read 3 / 0.10 / 0.05 without a line being written**
+  (a setting that is not stored takes its default; the owner's own 0.035 and 0.5 are kept); old positions and
+  resting orders shown; a stock-future order (with its 0.10% note), an Exit and a flip on old positions work; 19
+  owner / user screens and Excel files answer; daily check 347 / 0 on that database. (The start was made with
+  the fair-price fix above in.)
+- **New samplers in memory and CPU** (reasoned from the code and measured): the gap memory holds one small record
+  per stock future ever streamed (230 with every stock's nearest future pinned, 690 with every month watched; it
+  is not pruned, a restart empties it); the sampler costs 4 ms a second with 230 stocks (460 streams), 10 ms
+  with 690 (stand-in list of 93,000 contracts); the ten-minute pinning walk 5 ms. The delay record keeps at most
+  1,500 minutes (1,260 after four days of minutes, about 1.2 MB) and 6,000 recent prices; the hand-over keeps at
+  most ONE waiting price per contract (loop held up 2 s under 1,800 prices a second: 900 waiting, not 3,600), 3% of
+  one processor. On the copy: idle 11.5 minutes: memory 99.3 → 100.1 MB flat, 1% CPU, loop delay 0.3 ms median;
+  12 accounts trading 11.5 minutes (three sessions alike): 135 → 153 MB, the growth slowing (1 MB in the last two
+  minutes), none of it in the new structures (counted every 30 s: 4 / 16 / 4, constant), 12 to 16% CPU, loop delay
+  0.3 to 0.8 ms median, 99% under 200 ms (but the stalls above). The pinned streams (about 460) come off the
+  3,000 one price connection carries. To know: the owner's delay report calls its newest figures "last minute",
+  but keeps 6,000 prices: at 1,000 prices a second that is the last six seconds. A server clock 3 s off the
+  exchange's would make every price look late (each order then waits for a fetched price); the report shows it.
+- T5 (2,068 orders, 1,336 fills): the owner's download holds all 12 tables with the books' row counts, all 13
+  accounts, one-way hashes only; integrity and foreign keys clean in books, download and off-server copy; pruning
+  14 newest of 21, today's among them; the encrypted copy through the real send code to a stand-in opens with its
+  password to a database with all 13 accounts; wrong, empty, a space added, one bit changed, cut short: refused; no
+  login name readable in it. Growth: `orders` fastest (about 270 bytes a line with its indexes, 420 a fill), then
+  ledger, trades, positions; about 1 KB a fill; nothing prunes (known). **Nothing of the last two days is stored:**
+  no new table or column; the delay record and the gap memory live in memory only; the owner's note on a
+  stock-future fill is longer (up to about 190 characters with the fair-price step and the price's age).
+- Gate on the branch (three commits): weekly simulation 6964 / 0 twice; safety check 348 / 0, timing 19 / 0, guard
+  54 / 0, 0 tracebacks, twice before and twice after the second fix (browser and Masters checks left to the
+  coordinator's full run); the harness blocks `expiry` and `stockfut` 56 / 0.
+- Not tested: restore drill and 300 users (Sunday 6 Dec); the hosting's Python 3.12 by running (compiled only);
+  the real contract list (a stand-in of 93,000); the real off-server send and message service; the broker feed's
+  hand-over against the real broker (driven by a stand-in thread); a session of hours for memory.
+
+#### Security
+- **THREE WAYS ROUND THE RULES OF 4 DEC, each proven with coins on the private copy, fixes WAITING on
+  `security-fix/2026-12-05` (three commits, each with its check; none needs a login it should not have, none touches
+  another account).** All three were tried on the copy on its own clock (Mon 7 Dec 10:30, real order address, the
+  1.5 s wait, slippage and the 60 s holding time in force; the stock's price moved by the test, the future's book
+  held back for 9 s as a thin future's is; one lot each, exits by market after the holding time).
+  1. *A stop entry skips the fair-price step.* RELIANCE future, its stock up 0.6%, the future's book still old: a
+     market BUY was filled at the fair 1,296.24 + 0.10% = 1,297.54 and lost 1,529 coins on the round trip; a BUY
+     stop one step above the last price, placed in the same second on the same contract, was filled at the old book
+     1,288.80 + 0.10% = 1,290.09 as soon as that book moved two steps and made **+2,196 coins** (owner's note:
+     "market slippage 0.1%: 1288.80 → 1290.09", no fair-price line). `_process_pending` called the slippage for a
+     triggered stop but not the fair price. *Held fix (ed9851e, `app/engine.py`, 5 lines):* a triggered stop takes
+     the fair-price step like a market order. *After:* the same stop filled 1,296.04 → 1,297.34, −1,504 coins.
+     *Check:* weekly_sim "fair price: a BUY stop one step above the price … is filled at the fair 1,005.11, not at
+     the old 1,002.60" (fails on main: 1002.6) and "a protective stop in a market that moves together is filled at
+     the book price as before".
+  2. *A limit placed through the market (or a stop entry) skips the exchange-lag rule.* NIFTY future, the stream
+     8 s behind the exchange (the test address `late=8`), the market 0.4% higher than the stream shows; the stand-in
+     broker's fresh quote gives the exchange's book of that moment. A market BUY had a fresh price fetched
+     (24,443.15 → 24,448.04, note "fetched fresh") and lost 1,474 coins; a LIMIT BUY 0.2% above the late offer
+     rested for an instant and was filled by the next streamed (late) price at 24,345.75 → 24,350.62: **+5,834
+     coins** on one lot. The rule (and the 3-second rule before it) is asked only when an order is sent, never when
+     a resting order fills. *Held fix (f085791, ~25 lines):* an order that would OPEN a position is not filled on a
+     price that arrived later than the owner's limit; it waits for a price on time (or a fetched one); exits,
+     protective stops and automatic closes untouched; the daily check's accounts exempt as elsewhere. *After:* the
+     limit stayed open on the late stream, nothing gained. *Check:* weekly_sim "exchange lag: …" (3 lines; the first
+     two fail on main). Not built: fetching a fresh price for a resting order (it waits instead).
+  3. *A stock future nobody was watching has no fair price for its first 20 seconds.* The usual gap is trusted
+     after 20 samples of the contract streaming. A market BUY on the second RELIANCE contract, never streamed
+     before, sent the moment the stock jumped 0.6%: filled at the old book 1,287.10 + 0.10% = 1,288.39, sold five
+     minutes later at 1,293.41: **+2,252 coins**; the same order on the watched contract was filled at the fair
+     price and lost 1,544. The same holds for the first ~20 s after the opening bell and after every restart
+     (the memory is empty then: read in the code, not run), and on live for every month but the nearest (only the
+     nearest is kept streaming). *Held fix (ad54fa2, ~35 lines):* a NEW stock-futures position waits while the gap
+     is not known ("No live price yet for this contract — try again in a few seconds"; a resting order waits),
+     30 s at most (a stock that sends no price is traded on the book as before); exits never wait. A new refusal
+     for users: the owner's word and wording are needed. *After:* refused. *Check:* weekly_sim, 6 lines.
+  Whether anyone already gained: the rules are live since 4 Dec about 2 pm; before them every such fill was at the
+  old price anyway, so nothing new was opened, but the trader they were made against can carry on by placing
+  stop or limit orders or by trading the next month. On live it would show as LIMIT or SL fills of stock futures
+  whose owner's note has no "fair price" line although the stock had just moved, and as fills in contracts bought
+  within seconds of first being looked at. Gate on the held branch: weekly simulation 6973 / 0 (11 new lines),
+  twice on a fresh copy: daily check 347 / 0 and 348 / 0, Masters 92 / 0, timing 19 / 0, guard 54 / 0 both
+  times, no server error; the browser check was not run on it.
+- **Seen with it, for the owner (not changed):** (a) the gap memory starts from its FIRST sample; when that sample
+  is taken while the future's book is behind (the cold contract above) the memory is wrong for about five minutes:
+  the buyer's SELL 62 s later was filled at 1,288.55 where the bid was 1,294.70 and a watched contract's sell got
+  the bid (about 2,400 coins worse on one lot). It only ever works against the user, but an honest user who opens a
+  quiet contract at such a moment pays it too. (b) a book more than 3% behind its stock is taken as a data fault
+  and the BOOK price is used: on a results jump above 3% the rule steps aside (read in the code and its
+  simulation line). (c) a market order's fresh price can be overwritten by a late streamed price that arrives
+  between the fetch and the fill when the order queue is busy (read in the code, not run).
+- **New code attacked, no way round found:** the owner's note (book, fair-price line, slippage, age and lateness of
+  the price) in a user's order list, trades, positions, ledger after seven kinds of fill: nowhere; the three new
+  settings in no answer of a user, a master's user or a master; `/api/admin/feed-lag`: visitor 401, user 403,
+  master 403, master's user 403, owner 200. Fair price by HTTP: market buy filled at the fair price to the paisa
+  (book 1,285.50 → 1,293.02 with the stock 0.59% ahead), a limit through the old book but under the fair price
+  waited and never filled while the fair price was above it, index futures / MCX / Currency / options and the
+  automatic square-off untouched (code and simulation). 3:26 pm (own clock, Mon 7 Dec): an intraday order sent
+  15:25:57.28 (landed 15:25:58.68) filled, one sent 15:25:58.88 (landed 15:26:00.28) refused; after it no new
+  intraday position by market, sell-to-open, stop entry, limit through the market or in the index contract
+  expiring next day; Overnight and MCX intraday taken; index future, stock future and the position opened 1.3 s
+  before the bell squared off at the bid within the minute (no slippage, no holding time: the item waiting since
+  4 Dec, unchanged); four ledgers exact. (Artefact of the moved clock: the MCX intraday position was squared off
+  too, as "from an earlier day".)
+- **Sweep rows attacked for real (10):** 15 and 27 (BSE index future and Currency future switched off on one
+  account holding 3 lots, a target and a waiting add: the add is cancelled, the target stays; add, flip, new
+  limit, stop entry, oversized stop all refused; the exit taken, flat; done with the per-user switch on a copy
+  with everything on, not with `PT_ACCESS_ALL=0`), 18 (MCX intraday: Overnight add refused, a flip leaves one lot
+  short with margin, the old stop cancelled, flat, no margin left), 31 (BTC 100 lots at 1x, 100 more at 50x, half
+  sold: margin 748,464 → 763,435 → 381,718, released in proportion; 51x / 0.5x / negative refused), 43 (Global
+  position + stop + waiting buy: Delete refused "has open positions. Square him off first", account intact),
+  44 (first login before the password change: order, positions, orders, ledger, Excel, report, weekly all 403),
+  50 (intraday long 1, an Overnight sell of 2 through the market: one lot short as Overnight with full margin
+  218,938; flat, a loss), 57 in part (USDINR: four orders of 300 got 370 lots on the thin book; Exit sold 134,
+  the owner's Square off the rest in three presses; never short, ledger exact; 500 lots not reached), 82 (12
+  deposits, 3 new users and the owner's take-back at the same instant: 6 deposits through, stock 40,000 + 460,000
+  with users = 500,000 given), 84 (six deletes against the user's fill: four deletes first → order "Account is
+  frozen", two orders refused for coins; never a shut account with a position). 83 not concluded (none of my 40
+  coin movements went through while the orders filled; stock unchanged, books exact).
+- **Outside attacker:** 121 addresses and the price socket, 379 calls as visitor, user, master's user, master and
+  owner. A visitor is answered only by the public pages, the login page under /admin, login, log-out, /healthz,
+  the public home / maintenance / Pulse data and the underlyings / futures lists; the broker's return address sends
+  everybody back to the login page (known). Every owner's address refuses user, master's user and master (403);
+  every master's address refuses user, master's user and owner; a master on the owner's user 404; another
+  account's order and position untouched. Login: same words for an unknown name and a wrong password; four wrong
+  tries, then locked, the right password waits too, the account's own known device still gets in; cookie HttpOnly,
+  SameSite, Secure and HSTS over https; a logged-out login dead as cookie and as Bearer, the other login alive; a
+  password change kills the other login and the old password. Two-step login for a second owner and a master: the
+  password alone gives no login and no cookie, the half-way pass opens no address and only the login page, five
+  wrong codes lock, a full login is not a half-way pass. Headers: no framing (DENY, frame-ancestors 'none'),
+  nosniff, content policy on pages and answers; the policy allows the pages' own inline script (single-file
+  pages), so the defence against markup in names stays the escaping the browser check proves; names with markup
+  came back as data only. Visitor price socket: some 300 contracts asked, 12 priced, price messages only.
+- **Every market by hand (49 lines):** NSE, BSE, MCX, Currency, Crypto, Forex, Global: one lot bought; Exit from
+  five logins at the same instant (one through, four "one order at a time": flat, never short); a buy limit 0.4%
+  above the offer filled at the offer (+slippage where it applies), never at the limit; a sell limit under the bid
+  closed it; an order beyond the account or the book refused or cut to the visible book (BTC: 100,000 lots asked,
+  5,400 filled; USDINR 84 lots); zero / negative / fractional lots and NaN / negative / zero prices refused;
+  flat, coins equal the ledger. Four of my own lines were too strict (thousands of crypto / forex lots held for
+  seconds moved with the simulated market: +1,085 and +1,066; +0.24 on one EURUSD lot): market moves, not a hole.
+  The daily check's attacks with the two new lines, twice on a fresh copy: 348 / 0 and 350 / 0, no server error
+  (the count moves with the notes of the frozen-account line); weekly simulation on the branch 6962 / 0.
+- **New daily checks (2, area "Order guard", read only):** "the fair-price rule is working: streamed stock
+  futures have their usual gap and their stock's live price" (fails only with the rule on, the market open, the
+  feed up, five or more stock futures streaming two minutes and not one priceable; otherwise a note with the
+  count; proven: 8 of 8, 0 of 8 with the stocks' prices stopped, 6 of 8 + note with one stock silent); "a user is
+  never shown the owner's note of a fill" (seven kinds of note put through the wording a user gets, and the test
+  accounts' own order list; fails with the cut removed).
+- Not tested: the real broker (whether its stream is late while its quote is fresh, and whether a thin future's
+  book really lags its stock: the owner's notes on live fills will show it); the first 20 s after a restart and
+  after the opening bell by hand; the "newest price only" hand-over (broker code, read only: one price per
+  contract per round, nothing can be skipped that a later price does not replace); rows 48, 70, 73 across a
+  cut-off, 39, 54, 58, 83, 89, 90; a user's own two-step login (my throttle test had locked the name; second
+  owner and master proven); the fresh-quote race (c).
+
+#### Accounts
+- Method: one isolated copy for about three hours, ONE database through six server starts, all three feeds paused
+  for every comparison, own sums from the raw tables (ledger, trades, orders, positions, week rows). 15 accounts
+  (two traders, one without trades, one frozen after trading, one deleted after trading, one deleted BEFORE trading,
+  one for the margin call, one for the shortfall, a brand-new one after the cut-off; a master at 30% with two
+  users), 194 orders / 211 trades in seven markets (NIFTY, SENSEX, three stock futures, MCX futures and options,
+  Currency future and option, Crypto, Forex, Global), coins in and out around a test cut-off with 21 carried
+  positions; then Saturday 11:00 with hours enforced; a weekday holiday (`PT_HOLIDAYS_JSON`); the MCX expiry
+  night of 21 Dec. **About 14,500 comparisons; no real difference** (30 lines differed, all one kind: on the
+  pretend date of the expiry night a period "ending today" leaves the open positions out, each line off by exactly
+  that account's open result).
+- One story to the paisa, eight times over (1,657 / 1,734 / 1,734 / 2,046 / 2,295 / 2,295 / 2,245 equal lines, and
+  40 at the cut-off): ledger an unbroken chain ending at the balance; Master row; dashboard All Time / Daily /
+  Weekly / Monthly (the page's own formula worked from the server's answers, NOT read in a browser tonight);
+  Weekly Settlement running and final; Performance; the user's Positions, P&L, Weekly, Ledger; user Excel and
+  owner's Excel of each user (all time, this week, last week, today, the three single statements: P&L total line,
+  Summary, Daily, Weekly, Open Positions, Ledger, Order Book prices); all-users Excel totals; Master summary
+  Excel; the master's stock + coins with users = coins given, his weekly record (book total = owner's 30% +
+  master's share); Shadow Book totals, order counts, turnover, realised and open positions by own netting.
+  Frozen, deleted, no-trades and brand-new accounts counted once; the account deleted before trading is on no
+  list and in no total.
+- Test cut-off (40): final rows = own figures of the moment before (result, valuation, allocated); one valuation
+  line per carried position (21); coins back at the allocated amount; coins moved after it leave the finished
+  week's Allocated as it was (three accounts). Finished week + running week = all time after new trades (2,046 / 0).
+- Commission by hand, settings **0.039 / 0.14 / 12 / 0.054 / 0.0069 / 31 / 0.09, MCX futures 0.021**, then
+  **0.046 / 0.11 / 14 / 0.067 / 0.0053 / 23 / 0.13, MCX futures 0.019**: 183 order trades and 23 expiry
+  settlements equal to the paisa, each in the ledger once, the ledger line naming the percentage in force and
+  the fill price. Auto square-off charge: 3 of 3 by hand (crypto 0.13% of 15,200,211 = 19,760.27; ₹23 flat on
+  NIFTY and on crude), one line each, never on an ordinary order, no slippage on a system order. Coins: 24 coin
+  lines = 24 activity lines, each once.
+- **New code of 4 Dec in the books (first audit).** *Stock-future slippage:* 132 slipped fills recomputed
+  (0.02% then 0.03% on index, MCX, Currency contracts; 0.10% then 0.07% on RELIANCE, TCS, HDFCBANK, SBIN
+  futures; a limit the market had reached capped at its limit): right percentage, right price, to the paisa.
+  *Fair-price fill:* four real ones made by stopping a stock future's price while the stock moved on (SBIN sell:
+  book 813.30 → fair 812.20 → after 0.07% slippage 811.63; RELIANCE sell 1,293.55 → 1,291.68 → 1,290.78; a
+  third sell; a buy 1,284.25 → 1,286.99 → 1,287.89): each only ever worse for the user than the book, the
+  slippage starts from the fair price, and the ONE fill price is in the order, the trade, the realised P&L, the
+  commission line of the ledger, the P&L and Order Book sheets of both Excel files and the Shadow Book's user
+  price (447 checks). The owner's panel keeps the whole note; the user's 6 answers, his Excel, the master's panel
+  and 4 master answers and the owner's Excel show the fill price only.
+- **Margin call and shortfall in the books (owed, done):** crypto at 50x, the stand-in exchange dropped 2.6%:
+  one system order for 2,104 lots across several levels of the book, commission 10,184.14 + charge 19,760.27, two
+  ledger lines, once, the account ends below zero (−41,483.23) and every screen says so alike. Coins taken from an
+  account holding NIFTY and crude: both squared off, ordinary commission + ₹23 each, no slippage.
+- **MCX option expiry in the books (owed, done), with 23 settlements:** crude future at 5,808; the 5650 call in the
+  money settled at its value, the 5650 put worthless with the flat fee only (₹14), the 5950 put in the money;
+  NIFTY, SENSEX, RELIANCE and HDFCBANK contracts on their underlying's price; one settlement line and one
+  commission line each; Shadow Book equal after it. (The crude options were settled one minute after the future
+  and 20 points away: the simulated feed starts its prices afresh at a restart while a position keeps its last
+  mark. Not a fault of the site.)
+- **Account deleted before trading (owed, done):** 700,000.50 coins taken back once, on no list, in no total, one
+  activity line. **A holiday (owed, done in part):** NSE / BSE / Currency "holiday … opens Tuesday 9:15 am", MCX
+  "opens today at 5:00 pm", orders refused in plain words, Crypto and Forex trade on, positions on the closing price.
+- Awkward states: all feeds paused (every comparison); Saturday with hours enforced (35 positions on the closing
+  price on Master, user and Excel; 29 identical a minute later, 6 Forex / Global ones moved only with the stand-in
+  rupee rate); the minute after a cut-off; no trades; brand new; frozen; deleted. Segment switched off (Crypto
+  and Futures on Stocks for one user): add and new position refused in plain words, reduce accepted, no figure moved.
+- **Check added (daily check, books, read only), live tonight:** a fill moved by the market slippage or the
+  fair-price step stands at one price: order, trade, owner's note, ledger line (orders of the last 5 days, not
+  before 4 Dec). 132 fills on the audit copy, passed twice; fails with one trade moved by 5 paise. No fault found.
+- The existing daily check run on the audit copy itself (15 accounts, 211 trades): 349 / 0, three times.
+- Not tested: the Exit BUTTON with a stop filling inside its wait; the 3:00-3:30 average for SENSEX and a stock
+  contract (the simulated feed gives none: the fallback to the underlying's own price was seen); dashboard Daily
+  across a real midnight and in a real browser (no own-clock copy tonight: every account was made today, so
+  Daily = Weekly = Monthly = All Time until the cut-off, a weaker test than 4 Dec); the full comparison in the
+  very minute after the cut-off (the 40 row figures only; the full one after new trades); the full comparison on
+  the holiday; crypto options; the holding time (off).
+
+#### Price
+- Coordinator's note (after the release review): the first finding below, the resting order filled on a late price, is the
+  same hole the Security officer found. The fix described here (fetch a fresh price for every resting order) was HELD by the
+  Release officer and is NOT on main: stops and targets would wait silently while no fresh price can be had, and the pass
+  should be run on the fetched price itself. It is kept as `tools/selftest/held/late_price_resting_fetch.patch` with its
+  checks (weekly_sim "late price: …" 6 lines, guard_check 1). The Security officer's smaller variant (only an order that
+  would OPEN a position waits for a price on time; exits and stops for a held position untouched) waits on
+  `security-fix/2026-12-05`. The two faults after it (late stock price in the fair price; the waiting limit's set-aside lots)
+  ARE on main tonight with their weekly_sim checks. Where the text below says "hole closed", read "fix waiting".
+- Method: `tools/selftest/moving_clock.py` (the whole site in one test process, hours enforced, live guard rules, driven
+  over HTTP), six scenes plus two "before" runs, about 110 comparisons; the stream's lateness simulated faithfully (the
+  simulated stream marked 10 s late, the "fresh quote" answering with the exchange's real price 1% away); the broker
+  hand-over code (`KiteFeed._on_ticks`) driven directly with a hammering thread. Scene scripts: (night scratch folder, not kept) pricework.
+- **LOOPHOLE, FIX HELD BY THE RELEASE OFFICER (commit 4aca4d2 is kept as `tools/selftest/held/late_price_resting_fetch.patch`; the cautious variant waits on `security-fix/2026-12-05`): a resting order was filled on a price that arrived late from the
+  exchange.** The rule of 4 Dec (`max_exchange_lag_sec`) was asked only when an order was SENT. *Before* (Mon 7 Dec 11:00,
+  stream 10 s behind, exchange 1% higher): a market buy paid 24,574.21 (fetched fresh, correct); a LIMIT buy priced 0.50
+  through the late offer passed the door (fresh price fetched, limit not reached on it, order rested) and was filled half a
+  second later by the stream's next late price at 24,326.55; sold a minute later when the stream had caught up: **+17,097
+  coins on one NIFTY lot**. A resting stop-loss buy reached by the late stream was filled at 24,581.62 (exchange offer about
+  24,822); a resting target was sold at 24,579.60 with the exchange's bid at 24,338; a resting stop-loss did not fire while
+  the exchange was already 1% under its trigger. *After:* the limit waits (0 coins), the stop buy is filled at 24,826.71 and
+  the stop-loss sell at 24,332.53, both on a price fetched fresh; the target waits. *Fix (`engine._process_pending`,
+  `_late_for_resting`, `_fresh_for_resting`):* on NSE / BSE / MCX / Currency a resting order is not filled while the price in
+  memory arrived more than `max_exchange_lag_sec` behind the exchange; a fresh price is fetched (at most one request a second
+  per contract, in the same single lane as the orders' own, on eight workers of its own) and the order is looked at again on
+  it, so a stop still protects while the stream is behind; no fresh price to be had: it keeps waiting. Stream on time, or the
+  rule at 0: nothing changes. Checks: weekly_sim "late price: …" (6), guard_check "a limit order resting while the stream is
+  8 seconds behind …". Real users can have gained only since the 4 Dec release and only while the live stream really was
+  more than 3 s late (before 4 Dec every order filled on late prices): the live `/api/admin/feed-lag` report says whether it
+  ever was. Side effect to know: while the stream is late and an order rests on a contract, its screen price alternates
+  between the late stream and the fetched price (as it already does around a market order).
+- **FAULT, FIXED, live tonight (d121caa): the fair price used the stock's price however late it had arrived.** *Before:*
+  future's book on time, stock's price 10 s behind the exchange: buyer filled at 1,285.88 for an offer of 1,280.85 (0.39%
+  above the book, on a stock price the stock had already left). *After:* a stock price that arrived more than
+  `max_exchange_lag_sec` late is not used (book + 0.10% stands, as when the stock has no recent price) and does not move the
+  remembered gap. Never better than the book either way. Checks: weekly_sim "fair price (late stock): …" (3).
+- **FAULT, FIXED, live tonight (5ff5f4d): a limit order waiting for the fair price emptied a standing book for
+  everybody else.** Since 4 Dec a limit the fair price has left "keeps waiting", but the lots the matching had just set
+  aside for it were not given back: on every price of the contract it took its lots out of an unchanged book again.
+  *Before* (one lot on offer, book standing still, three prices): 1,000 units set aside, the next buyer refused "Nothing left
+  to buy at the moment — the offers on the screen have already been taken" (on a deeper book: filled further up). *After:*
+  nothing set aside, the next buyer fills. Fix: one line (`_release_take` before the wait). Check: weekly_sim "fair price: a
+  limit order that waits … takes nothing out of the book". No coins gained by anyone; as old as 4 Dec 13:45.
+- **(2) Fair price of stock futures BY HAND (RELIANCE 8 Dec future, Mon 7 Dec 11:00; settings 0.05% / 0.10% read on the
+  copy):** first seconds, no gap memory: offer 1,286.00 → 1,287.29 (book + 0.10%, no fair step). After 25 s the remembered
+  gap = (offer − stock)/stock +0.0616% and (bid − stock)/stock +0.0539% to seven digits, 28 samples. Stock +0.2%, book
+  standing: market buy: book 1,286.05 → fair 1,288.53 → **1,289.82** (owner's note shows both steps; the user's order line,
+  the trade and the position average all 1,289.82, no "fair" or "book" word in what the user is sent). Limit at 1,286.15
+  (reached by the book, fair price above it): keeps waiting; limit at 1,288.87: filled 1,288.87 (fair 1,288.41 + 0.10% capped
+  at the limit), never at the old book. Book offer ABOVE the fair price (1,288.55 against 1,284.49): filled at the book +
+  0.10% = 1,289.84, never better. Sell side (TCS): bid 4,139.00, fair 4,126.81 → 4,122.68. NOT applied: NIFTY future (24,253.40
+  → 24,258.25, 0.02%), CRUDEOIL (5,801 → 5,802.16), USDINR (84.7050 → 84.7219), a RELIANCE option (14.60 → 14.65), the 3:26
+  pm square-off (below), expiry (below). Stock's price stopped for 6 s: book + 0.10% (1,280.85 → 1,282.13). After a restart
+  the memory is empty: as the first seconds (read in the code: it lives in memory only).
+- **FOUND, for the owner (nothing built): the fair price when the future moves and the stock does not** (a stock locked at
+  its circuit limit and still sending prices; or simply the future leading). Future's book 2% above a standing stock: a
+  SELLER was filled at 1,283.65 with buyers at 1,310.30 (2.03% under the book, 13,325 coins a lot); 60 s later still 1.17%
+  under, 120 s 0.71%, 240 s 0.26% (the remembered gap follows with a two-minute average). The same to a buyer when the future
+  falls under a standing stock. The mirror: seconds after the book had stood 0.3% high for 100 s and come back, a buyer paid
+  1,289.69 for an offer of 1,286.25. The 3% "data fault" limit is the only stop. No coins can be gained (always the worse of
+  book and fair for the user); honest users lose.
+- **(1) Stamps and newest-only, hand-over code driven directly:** 200 contracts hammered for 6 s (324,000 prices) with the loop
+  busy now and then: the LAST price of every contract delivered, none out of order, nothing left waiting. No exchange time on
+  a price: no lag figure (treated as on time); exchange clock 5 s ahead of ours: 0; a snapshot stamped yesterday: 60,480 s
+  (kept out of the report's averages, treated as late: a fresh price is fetched); the same figure with the server in three
+  time zones. Report: last minute 6,000 prices, wait 0.00 / 0.01 s, lag 0.2 s median, 9.15 s worst: sensible. Valuation,
+  closing price, weekly valuation and expiry read only the arrival time, not the lag (read in the code; the P2 / P3 / P4
+  scenes below ran on the new code). On the copy `/api/admin/feed-lag` answers `{"supported": false}` (simulated feed).
+  Market order and Exit on a late price: fetched fresh or "try again" (guard_check, 55 of 55).
+- **(3) 3:26 pm square-off BY HAND (Tue 8 Dec, moving clock):** all four NSE / BSE intraday positions closed at 15:26:01:
+  NIFTY 8 Dec (expiring that day) at its bid 24,324.35, NIFTY 15 Dec 24,354.65, SENSEX short at the offer 79,964.40, RELIANCE
+  future at the book's bid 1,290.00 while its fair price was 0.3% lower: the exit side of the book of that second, no
+  slippage, no fair price. MCX and Currency intraday untouched. New intraday order 3:26: refused in plain words; overnight
+  order fills. An intraday order at 3:25:41 was taken and squared off 20 s later (item 1 of `security-fix/2026-12-04`,
+  unchanged). A contract whose price had stopped at 3:24:30 (stock 2% lower since) was squared off at the OLD bid 1,740.25
+  (fresh about 1,705.44; 19,146 coins a lot in the user's favour): the 3 Dec item (d), unchanged, waiting for the owner.
+- **P4, a STOCK contract's expiry BY HAND (owed):** RELIANCE 8 Dec future and 1260 call / put: traded at 3:43:44 pm; 3:45:05
+  order and Exit refused ("The NSE market is closed …"); gone from search and the futures list; settled 3:45:11 at **1,277.75
+  = the stock's 3:00-3:30 average** (stand-in history; its book stood 1,286.15 / 1,286.25, the stock 1,285.47): long and short
+  alike, call 17.75 (average less strike), put 0, the ordinary commission once (127.78), resting limit "contract expired".
+  Row 90 (26 Nov): USDINR on its last day with the spot-rate connection down from 12:27:37: settled 12:30:25 at its own
+  closing book 84.96, a lot bought at 12:29:26 with it; expired contract refused.
+- P1 (Mon 7 Dec 11:00, seven markets, 21 checks): market buy = offer of that moment (+ 0.02% on NSE / BSE / MCX / Currency),
+  limit 3% under the market rests, limit through the offer fills at the book, never better, never above the limit; Saturday:
+  NSE / MCX / Currency refused in plain words, Crypto fills. Rows 19 / 25: thin MCX option (one lot each side, last 47.0): market
+  buy of 3 lots: 1 lot at 52.80 + 0.02%, rest cancelled; limit of 3: 1 at 51.70 + 0.02%, 2 resting; stop for 2 lots: 1 sold at the
+  bid 28.80 − 0.02% (trigger 42.30, last 32.0); Currency option limit of 60 lots at the offer: 38 then 22 at 0.70, never better.
+- P2 / P3 (Fri 11 Dec close, then a RESTART on the same database on Sat 12 Dec): NSE / BSE P&L at 3:44:57 = at 3:45:20 = after
+  quotes moved 1% (−644.40 / −366.00); the same closing price on the user's screen, the owner's Live Positions, the Weekly tab,
+  **the user's and the owner's Excel and the Shadow Book** (owed); no "feed down" for a shut market; test cut-off: 7 positions
+  in seven markets carried at the valued price, original averages kept, the new week starts at 0; after the restart NSE / BSE /
+  MCX / Currency positions at the stored closing price (none at zero), Excel "Carried At" / "Now" the same, stray weekend
+  quotes 2% / 3% away change nothing. P5: BTC, EURUSD, US500: one rupee factor on the ticket, the user's position and the
+  owner's row; dollar rates 100.10 and 94.08; still there after the reconnects.
+- **P6 RECONNECTING (rotation), each feed in turn:** NSE down with the market 2% lower, reconnect, four orders in that instant:
+  all at the new book 23,894.17 (old bid 24,386.70), the stop resting through the outage filled at the new book; Crypto rebuilt
+  with the exchange 2% lower: six orders, all at the new prices (73,401 to 73,453; old 74,873.91); Forex "reconnecting": eight
+  orders in 3 s all refused "Price feed for this market is down …".
+- Rows: 1, 2, 3, 7, 9, 12, 17, 19, 21, 23, 25, 28, 35, 40, 69, 73 (at an expiry), 90, 101, 105, and new rows below.
+  Gate on the branch: weekly simulation 6,968 / 6,971 / 6,972 passed, 0 failed after each of the three commits; daily check
+  348/0, Masters 92/0, timing 19/0, guard 55/0, 0 server tracebacks, twice (browser part not run by this officer).
+
+#### UI
+- Method: one copy with 9 accounts (11 positions in seven markets, a bought and a sold option, an intraday
+  position, stop + target + a waiting limit, a master at 35% with one user), a test cut-off with 14 carried
+  positions and trades after it. About 420 screenshots: owner's page 1440 / 412 / 360 / 820 dark, 1440 and 412
+  light (every tab, the four dashboard filters, the user panel at the four sizes, every Settings card on its own);
+  user app 360 / 412 / 820 / 1440 dark, 360 and 412 light (every tab, pop-ups, Stop-loss / Target sheet). All
+  measured by script (nothing wider than the screen outside the known sideways tables and chip rows, no
+  "undefined" / "NaN", no script error, contrast of every text); about 70 read by eye on contact sheets.
+- **FAULT, FIXED, live tonight: the order-guard figure "a price may arrive this late from the
+  exchange" (4 Dec) had no box on the owner's Settings page**; the owner could neither see nor change it. *Fix:*
+  a tenth box in the Order guard section, loaded, sent on Save, shown as the server kept it; on a phone it takes
+  its own line; the fair-price label now reads "Stock futures: fill at the fair price when the book is this far
+  behind the stock". *After:* 5 typed → kept through a reload; 999 → 60; activity record names the change. Check:
+  site_check `ui_block_5dec` (1). (One box more on the owner's page: the coordinator decides whether that is a
+  fix or a change of look for the owner's word; nothing else on the page moves.)
+- **FAULT, FIXED, live tonight: owner's user panel on a 360 wide phone: "Save" of Trading access stood 6 px
+  outside its box** and "Same as default" / "Save" broke into three lines 79 px high (also at 412). *Fix:* one
+  CSS rule under 480 px: the two buttons take their own line. *After:* 67 px inside the box, 40 px high; 820 and
+  1440 unchanged to the pixel. Check: `ui_block_5dec` (2).
+- **FAULT, FIXED, live tonight: a "Scheduled maintenance" pop-up still open when the owner cancels or moves
+  the maintenance stayed on the screen** (see User experience, U3). Check: `ui_block_5dec` (3).
+- Close study (rotation), every button by real taps or clicks: owner's Users (four filters: the cards add up to the
+  rows at 1440 and 412), user panel (Trading access, period pills, four tabs, the downloads), Settings (the ten
+  order-guard boxes by typing, Announce / Clear of the maintenance); user Watchlist at 360 (search, "+ Add",
+  row → ticket, ✕), Positions (carried: This week + Settled earlier = Total on every card read), Stop-loss /
+  Target sheet at 360 / 412 light / 820 (opens on SELL with the lots, trigger empty, stop and target placed in
+  1.6 s each, the card then lists both, closes by Cancel and by a tap outside, scrolls to its last line),
+  Order Book cards (the five status chips show what they count, Cancel cancels), Ledger (four periods, custom
+  dates), weekly pop-up at 360 light (inside the screen, OK closes, not shown again after a reload).
+- Seen, not faults or already with the owner: light theme: the heading "Carried forward from last week" and the
+  Order Book note "Exit of a carried position …" are lime on cream, 2.6 to 1 at 11–12 px (the same colour as the
+  known "selected buttons" item); "Cancel" on an Order Book card is 62 × 31 px; "+0.00" / "Closed trades: +0.00";
+  the Ledger at 360 breaks "RELIANCE26DEC / FUT" (known); Weekly Settlement at 820 scrolls sideways (known); a
+  stock's spot price with five decimals ("806.40145") is the simulated feed's unrounded price, not the site.
+- Also read: Weekly Settlement by clicks at 1440 and 412 (running and finished week, the split of a user's row
+  into Crypto and all other markets adds up to his row, Excel downloads); the activity record ("Show last 200")
+  lists each Settings change with the old and the new figure; Settings in the light theme by eye (owed since
+  4 Dec): readable throughout.
+- Not tested: Performance, Shadow Book, Masters section and the master's own page beyond one look each at 1440
+  (not tonight's rotation); the chart; a real phone.
+
+#### Risk (50x cap; 1,000,000 coins, 80% used; 4 Dec in brackets)
+- Method: `tools/selftest/risk_moves.py` in full (968 judged points of 4 Dec: 967 passed, the one failure was the
+  harness itself still expecting the 3:20 pm intraday time of before the owner's decision of 4 Dec: corrected to
+  3:26 pm) plus a new block `stockfut` (49 points, 0 failed); a real browser at 360 on three isolated copies, one
+  of them on its own clock from Sunday 13 Dec 23:30 through Monday 9:15 to Monday noon.
+- R1, 102 hard moves, seven markets: **unchanged to the coin.** Net Balance after a 10% gap, future: NSE +451,756
+  (+451,756), BSE +359,116, MCX +358,538, Currency −1,676,652, Crypto −3,032,825, Forex −3,000,058, Global
+  −2,962,095 (all as 4 Dec). About 1.7 times the coins below zero in Currency, about 3 times in Crypto / Forex /
+  Global (33x and 50x: the gap is past the whole margin in one step). 5% gap: Currency −344,468, Crypto −1,034,620,
+  Forex −1,001,453, Global −982,524. A 10% slide ends above zero everywhere. New line, an NSE STOCK future
+  (6 lots of 500): 10% gap +609,277 (6 → 4 lots, one order, one charge), 5% gap +802,308, warning only.
+- **R2 NEW, stock futures under the rules of 4 Dec** (`stockfut`): (1) the user's own order with the book 1% behind
+  the stock: filled at the fair price plus 0.10% (1,299.20 where the book showed 1,285.05). (2) The automatic
+  square-off (10% gap) and the margin call (22% gap) sell at the book's bid itself: 1,156.45 and 1,002.25, no fair
+  price, no 0.10%, one charge of 50 per order: **as the owner defined.** (3) The 3:26 pm intraday square-off: on Tue
+  8 Dec two intraday lots of the far month and one of the contract expiring that day are held at 3:25:30 and sold
+  at 3:26:05 at the bid of that moment (after a 3% fall: 1,246.40), no slippage, no charge, the stop cancelled;
+  a new intraday order from 3:26 is refused, an overnight one taken; on Fri 4 Dec the time is still 3:30.
+  (4) The exchange-lag rule in a hard move: with every price of the contract 8 s late and a 10% gap the automatic
+  square-off acts in the same pass and at the same price as with prices on time (it does not read the delay);
+  the user's own Exit asks for a fresh price and is told "try again" when none can be had. **Never left
+  un-squared-off; the known item (d) of 3 Dec is unchanged by the new code** (the margin pass and the automatic
+  closes still use the price in memory, late or not).
+- For the owner, figures only (the same family as items (c) and (d) of 3 Dec, not raised again): on a stock
+  future the automatic close is now 0.10% (about 580 coins a lot here) plus the fair-price step better than the
+  user's own exit, for a charge of 50; with the stock 2% lower and the future's book standing still the margin
+  pass shows no loss (77,097 coins hidden on 6 lots), the square-off sells at 1,284.95 and the user's own sale at
+  that moment fills at 1,257.99 (13,480 coins a lot worse). And: when stock and book are more than 3% apart the
+  fair price is not used at all (treated as a data fault): the user's own sale then fills at the old book less
+  0.10% (1,283.67 with the stock 4% lower).
+- **Rotation, two losers and two pop-ups in a row on a phone (360):** BTC and ETH perpetuals at 50x, 78% used.
+  BTC −1.2%: "Position liquidated" after 3.5 s (240 BTC lots, charge, Available now). ETH −2.4% while that pop-up
+  is still open: the square-off closes the worse loser first (5,500 ETH lots, then 1,269 BTC), the second notice
+  waits; 1.5 s after OK on the first it shows by itself, OK closes it for good, nothing comes back at the next
+  opening. Three system orders, three charges; nothing cut off (box 20 to 340 of 360). The item of 26 Nov "a second
+  notice only shows at the next opening of the app" is no longer so.
+- **Rotation, the weekly warnings through the screens in Crypto (360, own clock):** Sunday night, 6,901 BTC lots
+  after a winning round trip; cut-off: ONE pop-up with the shortfall warning ("… before Monday, 12:00 PM …") and
+  the week's settlement under it, the red bar on the screen, nothing squared off. Monday 9:14, app opened: the
+  warning again (it comes at every opening while short). **At 9:15 with the app open the reminder appears by
+  itself within seconds** ("Reminder: margin shortfall — reduce your positions now … until 12:00 PM today").
+  Monday 12:00: 1,975 lots sold, then **ten more small square-offs in 45 seconds (7 to 121 lots) as the price
+  drifted, eleven pop-ups one after the other, eleven charges (about 9,100 coins in all)**: the known item (e) of
+  3 Dec seen on the screen; the account ends above zero with 4,694 lots.
+- **Rotation, the master's own page during a 10% gap (1280):** his user with 5,000 BTC lots at 50x is closed out
+  and stands at −27,30,573 in "Your Users" within the page's own 5 s refresh, without a reload; the other user's
+  ETH position shows its loss (−3,00,098), Live Positions drops from 2 to 1, "Users' Available Balance"
+  −23,31,130; the same figures as the books. Seen: "Book Total This Week" still read the old figure 12 s after the
+  gap (it is read every 30 s: read in the code, not waited for).
+- R2 the rest, as 4 Dec (harness): opening with a gap and the opening second, weekly cut-off and a gap inside the
+  grace time, expiry wait, resting stop, thin book, feed down and just back, a margin call on a thin book with stop
+  and target: every figure unchanged.
+- R3 unchanged: NIFTY 7.3x, SENSEX 8.0x, crude 8.1x, gold 7.7x, silver 5.5x, Currency 33.1x, Crypto / Forex /
+  Global about 50x; new: a stock future 4.5x (7 lots). Many accounts on one side: nothing for anyone else (deep
+  book); on a thin book a bystander's Exit is told to wait a moment (as 4 Dec).
+- Rows 22, 45, 51, 62, 66, 78, 80, 86, 87, 88, 95, 98, 101, 113, 114 and the new 116, 117. Not tested: the
+  holding time through the screens in a gap; a stock future's book really standing still on the live feed (a
+  stand-in); the master's weekly card after its 30 s; two losers in Forex / Global on the screen.
+
+#### User experience
+- U1, a brand-new user on a 412 phone by real taps, timed, with the holding time on: every step under 3 s (open
+  0.3, first login 1.1, forced password change 1.2, tabs 0.1–0.2, search 0.7, ticket 0.3, watchlist 0.1, first BUY
+  1.65 of which 1.5 the deliberate wait, stop-loss 1.63, target 1.67, Exit 1.65, Order Book / P&L / Ledger 0.1,
+  log out 0.3, log in again 0.6). Wrong password, a too short new password and two different new passwords are
+  each answered in plain words. No dead end. Exit opens the ticket on SELL with the lots filled in (two taps); the
+  first Exit inside the minute is refused with both clock times and the ticket stays open; a minute later it
+  fills and the stop and target are cancelled. He got no notice of the 60 s rule (item 40).
+- U2, refusals read as the user, all plain, nothing reworded: not enough coins; lots 0 / −2 / 1.5 / "abc" / 5,000;
+  limit price 0 / −5; stop-loss without trigger; one order at a time; "Nobody is selling this contract right
+  now …" **(owed, reached)**; price a few seconds old (no fresh quote, and the new late-price case); feed down
+  (simulated, crypto, forex: the same sentence, also on an exit); holding time; market shut ("The NSE market is
+  closed right now — it opens again today at 9:15 am", by API and on the screen at Mon 9:14); segment not
+  activated (five sentences on a `PT_ACCESS_ALL=0` copy, and the lock line on the option ticket); intraday after
+  3:26 pm; account frozen while the app is open (login page with "Account frozen — contact your trainer" after
+  1.0 s). One for the owner: "Exceeds the exchange position limit of 100,000,000 contracts for USDINR" speaks of
+  contracts where the user typed lots and does not say what to do. Not reached: expired contract, "Too little
+  trading …", "Too many orders on contracts you are not viewing".
+- U3 (rotation), the owner's maintenance notice, set through his Settings card by clicks: users (412 dark, 360
+  light) and a visitor get the amber bar and one pop-up within the 20 s look, the pop-up closes with OK, does not
+  come back after 25 s nor after a reload; the note's markup is shown as text; a changed time is announced once
+  more; Clear takes the bar away within 18 s. **FAULT, FIXED, live tonight: a pop-up not yet closed stayed
+  on the screen after Clear** ("limeFX will be briefly unavailable today at 2:14 am …" with nothing planned), and
+  after a change of time it went on naming the old time beside a bar with the new one (2:14 against 2:34).
+  *Fix:* the open pop-up is taken away when its maintenance is cancelled, and replaced by the new time when
+  moved. *After:* 2:36 on both; no pop-up 27 s after Clear. Seen: the master's own page shows nothing of a
+  planned maintenance; the owner's "Pop-ups waiting" card does not list it (it is not a per-user pop-up).
+  Weekly settlement pop-up: once, the same figures as the owner's Weekly Settlement tab (−12,430.36 against
+  −₹12,430; the split by market adds up), a second notice waiting is shown in the same box with one OK.
+  Shortfall square-off (a 20,000-coin account, 105 BTC lots, the stand-in exchange moved −1.2% and −1.6%): the
+  red bar, then one pop-up per square-off within 1 to 2.5 s, each once, closed with OK, not shown to another
+  user; its figures equal the screen and the ledger (40 lots, charge 148.98, "Available Balance now ₹182" = the
+  header). Seen: it is headed "Position liquidated" although 65 of 105 lots stay open, and it names the price in
+  dollars ("at $74,415.77") while the user's screen is set to rupees. A full margin call and the Monday 9:15
+  reminder: not reached tonight.
+- Confusion list: seen again 8, 13, 16, 24, 25, 32, 40, 49, 50; none answered; new 53 to 56.
+
+#### Compliance (housekeeping, not a legal opinion)
+- C2: the three new settings leave their line with from → to ("futures: fair-price fill when the book is behind
+  by %: 0.05 → 0.06; price may arrive this late from the exchange (seconds): 3 → 4; stock futures: market order
+  slippage %: 0.07 → 0.08"); so do an access switch, Square off by the owner and by a master, freeze and
+  unfreeze, every user created and deleted, 24 movements of coins (24 lines), the test cut-off: 148 lines, each
+  with who, when and from where. No line (known kind, "looking only"): opening the delay report, the trading
+  watch, the settlement-average look-up. No new action without a record found.
+- C3: held as before (login name, display name, password hash, two-step secret, trading records, the address of a
+  Master action; no e-mail or phone). 109 answers and files of three users and a master read for other accounts'
+  names: none; a user's and a visitor's price socket carried prices only while another user traded and coins were
+  moved; nothing of the owner's users in a master's 11 answers; 20 tries at another account's panel, Excel or
+  Square off refused (they are among the 109). Off-server copy: encrypted before it is sent (read in the code, not run tonight). A deleted
+  account cannot log in and its name is free; deleted before trading: on no screen and in no total; deleted after
+  trading: records kept, marked deleted (decision of 25 Nov). New, small: typed with its kept name
+  ("name~deleted6") and the old password a deleted account is told "Account frozen — contact your trainer",
+  not "Wrong username or password" (it still cannot log in).
+- C4: the percentage and flat fee shown before the order equal the settings and the ledger line in ten contracts
+  of seven markets, after two changes of the settings. The owner's note on a moved fill is in nothing a user or a
+  master is sent. No provider name in 109 answers, the three pages, manifest, service worker or the Excel files
+  (the one hit, "delta", is the option Greek). Nothing promises profit. No plain sentence that trading is in
+  coins (known).
+- C1 (access; from the Security officer):
+- C1: 121 addresses: every owner's address refuses a visitor (401), a user, a master's user and a master (403), the new
+  `/api/admin/feed-lag` included; every master's address refuses a visitor, a user, a master's user and the owner; a master
+  on another book's user 404. Master functions are reached only by an owner login; a second owner login behaves as
+  the first (owner's addresses 200, master's 403). Two-step login for a second owner and for a master by hand: the
+  password alone gives no login, the half-way pass is refused on every address as cookie and as Bearer and shows
+  only the login page, wrong or empty codes 401, locked after five, a full login is not accepted as a half-way
+  pass. Passwords: slow one-way hashes (bcrypt) for every account; none of three passwords readable in the 7 files
+  of the data folder (database, backup, server output); no password, hash or two-step secret in the answers of
+  owner, master and user. Known and unchanged: the two-step secret is readable in the database; a second owner
+  login is not asked to choose its own password. Not concluded tonight: a plain user's own two-step login.
+
+#### Release
+- Independent reviewer (fresh agent; saw only the diff against live, the list of claims, the rules and D's conditions; read
+  the surrounding code, compiled the seven changed Python files under Python 3.12, ran the weekly simulation on his own
+  copy: 6974 / 0, and a timing of the new books check on a made-up large database): **NOT approved as one piece.**
+  Approved: the one walk for the fair price's stocks, the conversion rates saved in a thread, the late stock price not
+  used for the fair price, the waiting limit giving its lots back, the Settings box and label, the phone CSS, the
+  maintenance pop-up, the "owner's note" check, the test tools. No change to money, margin or P&L, no rewrite of past
+  records, no schema change, package, environment setting, secret or provider name.
+- **HELD by the reviewer: the Price officer's fix for resting orders on a late price** (a fresh price fetched for every
+  resting order). His reasons: with the stream late and the broker slow or not answering, every honest stop-loss and target
+  on NSE / BSE / MCX / Currency would wait silently (before, it fired on the late book), which is not "exits exactly as
+  before"; the pass looks at the next streamed price, not at the fetched one, so on a busy contract a stop can miss
+  rounds; eight contracts a second at most. Taken out of the release (revert on the merge), kept as
+  `tools/selftest/held/late_price_resting_fetch.patch`. The Security officer's smaller fix of the same hole waits on
+  `security-fix/2026-12-05` with his two other held fixes (see "Waiting for the owner").
+- **Must-fix before release, done:** the new daily check "the fair-price rule is working" could have failed on live for a
+  late feed once the late stock price is no longer used: it now leaves out futures whose own or whose stock's price arrives
+  late. **Held, reworked, released:** the new books check "one price for a moved fill" read the trades and the ledger once
+  per order (about 27 s of a frozen site on his made-up 5,000 orders) and could fail on two like fills a second apart: it
+  now reads the five days in two queries and accepts any matching ledger line. Proven after the rework on the Accounts
+  officer's book: PASS with 132 moved fills, FAIL with one trade moved by 5 paise ("trade at 5819.8, order filled at
+  5819.75"). The reviewer did not see the rework (the coordinator's own change after the review: not independent).
+- Remarks noted for the owner, not acted on: with the whole stream late the fair price stands aside; one more box on the
+  owner's Settings page.
+- Released to main tonight (D / N6): (1) Forex conversion rates saved without holding up a fill (30-second stall); (2) one
+  walk through the contract list for the fair price (2-second pause after a start); (3) the fair price does not use a stock
+  price that arrived late; (4) a limit waiting for the fair price gives back its set-aside lots; (5) Settings box for the
+  allowed delay, corrected fair-price label; (6) Trading access buttons on a small phone; (7) maintenance pop-up taken
+  away on cancel / move. Checks: daily check 3 (fair price armed, owner's note never shown, one price for a moved fill);
+  weekly_sim 6 lines; site_check 3; risk_moves block. Attack checks 2 (limit 3); normal-working checks: one per fix plus
+  one (Accounts).
+- Gates: merged work with the held fix still in: safety check 351 / 0, weekly simulation 6974 / 0 (run stopped there for
+  the review). On the code released, twice in a row: safety check 351 / 0, browser 336 / 0, Masters 92 / 0, timing
+  19 / 0, guard 54 / 0, no server error, both times; weekly simulation 6968 / 0. `security-fix/2026-12-05`: the Security
+  officer's gates (weekly 6973 / 0; run.sh without the browser part twice, 0 failed); browser check not run on it.
+  The log and the report were read for provider names and secrets by the coordinator.
+
+**Not tested tonight (officers' own lists)**
+- Security: The real broker's stream and quote; the first 20 s after a restart and after the opening bell by hand (read in the code). Rows 48, 70, 73 across a cut-off, 39, 54, 58, 83 (not concluded), 89, 90; `PT_ACCESS_ALL=0` itself (rows 15 / 27 were attacked with the per-user switch). A plain user's own two-step login (my own throttle test had locked the name); the browser check covers the owner's. Row 57 above 500 lots (the simulated Currency book gave 370).
+- Accounts: Exit button with a stop filling inside its wait: not reached (time went to the new fair-price code and the expiry). The 3:00-3:30 average for SENSEX and a stock contract: the simulated feed of a running copy gives no average. Dashboard Daily across a real midnight, and any figure read in a real browser: no own-clock copy tonight. The full comparison in the minute after the cut-off and on the holiday; crypto options; the holding time (off); a fair-price fill on a limit order; the off-server copy's encryption (read in the code only).
+- Price: The broker's real stream and its real exchange timestamps (whether thin contracts carry an old exchange time on every price; then every resting order on them fills only through the fresh-price fetch): cannot be seen offline. The live `/api/admin/feed-lag` report shows it. The fresh-price fetch for resting orders against a slow or failing stand-in broker, and with many contracts late at once (reasoned: one lane, one request a second carrying up to 200 contracts, eight workers; not run). Fair price at a real 9:15 opening, on the expiry day between 3:30 and 3:45 pm with the stock shut, and with a stock halted without any price (read in the code: no price for 5 s → the book). Browser screens (no browser run by this officer tonight); row 73 across a weekly cut-off; row 18; a Global daily break; crypto option expiry; a silent Indian feed (cannot be simulated); the Monday 9:15:00 instant (done 4 Dec).
+- Technology / Risk: Restore drill, 300 users (Sunday 6 Dec). The hosting's Python 3.12 by running. The real contract list and broker feed (stand-ins). Memory over hours. The master's "Book Total This Week" after its 30 s refresh. The holding time through the screens in a gap. Whether the live site has had such 30-second stalls (its output would show requests answered together after half a minute; nothing is logged by the fault itself).
+- UI / User experience: The owner's delay report with real content (the simulated feed has none); the fair-price fill on a limit order through the screen (engine level only, weekly simulation); expired contract, "Too little trading …" and "Too many orders on contracts you are not viewing" refusals; the Monday 9:15 pop-up; Performance, Shadow Book, Masters section and the master's page beyond one look; the chart; a real phone; the browser's real install prompt; a full margin call's pop-up. The full run.sh was not run by this officer (the browser check alone, twice, on a fresh isolated copy, and the weekly simulation): the fixes touch two pages and the browser check only.
 
 ### 2026-12-04 (officers' nightly audit, night of 3 → 4 Dec) — one loophole closed and live (a master could make another account impossible to delete); seven faults fixed and live; two changes wait on `security-fix/2026-12-04`
 Self-test at the start (main 4abf4b0): safety check 338 / 0, browser check 331 / 0, Masters check 92 / 0, timing 12 / 0,
@@ -3628,6 +4485,40 @@ PART 2, the hunt
 - Forged login tokens signed with the old built-in key or with no signature: refused.
 - Reading another user's order updates over one's own live socket: nothing arrives.
 - Hunting for a gap in the new flat-fee / options-rate costs (round trips, estimate vs charge): none.
+
+- (5 Dec)
+  - (5 Dec) A limit through the old book to dodge the fair price: it waits while the fair price is above the limit.
+  - (5 Dec) The owner's note, the fair-price line or the new settings in any answer of a user, master's user or master: nowhere.
+  - (5 Dec) `/api/admin/feed-lag` and every other owner's address as visitor, user, master's user, master: refused.
+  - (5 Dec) A new intraday position after 3:26:00 pm by market, sell-to-open, stop entry, limit, flip or in the
+    expiring index contract; an order sent 1.2 s before the bell that lands after it: refused.
+  - (5 Dec) Fair price making a fill BETTER than the book (stock fell, buyer hoping for the lower fair price): the book price.
+  - (5 Dec) A switched-off segment entered by add, flip, limit, stop entry or oversized stop (BSE, Currency): refused.
+  - (5 Dec) Delete of an account with a position and a stop (Global): refused until squared off.
+  - (5 Dec) Exit from five logins at the same instant, seven markets: one through, flat.
+  - (5 Dec) The half-way pass of a second owner's or a master's two-step login as cookie or Bearer on any address: refused.
+  - The crude options settled 20 points away from the crude future on the expiry night: the simulated feed's fresh
+    start after the restart, not the site (the future took its kept mark, the options the new run's price).
+  - "Daily / today differs from own figure by the open result" on the expiry night: the pretend date, see method (5).
+  - A stop-loss ENTRY placed while the stream is late to be reached by the late stream: the door checks the trigger against the
+    price fetched fresh, so it cannot be placed between the late and the real price (only a stop resting from before is reached).
+  - The newest-only hand-over dropping a contract's last price, or delivering out of order, under a hammering thread: no.
+  - A lag figure wrong by the server's time zone, negative, or poisoning the report when the exchange time is missing or old: no.
+  - Fair price giving a fill BETTER than the book (buy and sell, book above and below the fair price, limit and market): no.
+  - Fair price applied to index futures, MCX, Currency, options, the 3:26 pm square-off or the expiry settlement: no.
+  - An order in the instant of a reconnect filled at a price from before the outage (NSE, Crypto, Forex): no.
+  - A closing price, carried price or settlement price disturbed by the new arrival stamps: no.
+  - The new gap memory, delay record and price hand-over growing without limit: all three are capped or bounded by
+    the number of contracts (measured).
+  - An account left un-squared-off because its prices arrive late: the automatic closes do not read the delay.
+  - The Monday 9:15 reminder not reaching an open screen: it does, within seconds (a first look ended before 9:15).
+  - A second pop-up lost while the first is open: it waits and shows after OK.
+  - New settings missing on an old database: read with their defaults, nothing written.
+  - A stock's spot price with five decimals on the Watchlist and the visitor's ticker ("SBIN 806.40145"): the
+    simulated feed does not round its stock prices; the real exchange sends two decimals. Not a fault of the site.
+  - The dashboard's weekly "Unrealised" against the daily one after a test cut-off inside the running week: the two
+    differ by the carried valuation, as designed (the test cut-off closes a "week" that is still running).
+  - Playwright's own fake clock for the 7 Dec ticket: the page stops answering; shifting `Date` works.
 
 ## Open ideas for a later night (noted, not yet tested or not provable on the private copy)
 - (4 Dec) An expiring STOCK contract trades until 3:45 pm while its settlement price (the 3:00-3:30 average) is

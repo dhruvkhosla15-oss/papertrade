@@ -1,0 +1,198 @@
+From 4aca4d205c6f0d5a5b95df089eae57f1c6dc5a6d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 5 Dec 2026 01:36:16 +0530
+Subject: [PATCH] A resting order is not filled on a price that arrived late
+ from the exchange: a fresh one is fetched for it
+
+The late-price rule of 4 Dec (max_exchange_lag_sec) was asked only when an order was sent. A limit order priced
+through the late book passed the door (a fresh price was fetched, the limit was not reached on it, the order
+rested) and was filled half a second later by the next late price of the stream; a resting stop-loss and target
+were filled on the late book the same way. On the private copy, stream 10 s behind and the exchange 1% higher:
+a NIFTY lot bought by limit at 24,326.55 while a market order paid 24,574.21; sold a minute later: +17,097 coins.
+Now a resting order on NSE / BSE / MCX / Currency is not filled while the price in memory arrived more than
+max_exchange_lag_sec behind the exchange: a fresh price is fetched (one request a second per contract at most, in
+the same lane as the orders' own) and the order is looked at again on it, so a stop-loss still protects while
+the stream is behind. With the rule at 0, or the stream on time, nothing changes.
+Checks: weekly_sim 'late price: ...' (6), guard_check 'a limit order resting while the stream is 8 seconds behind'.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_018gZJHifU4X7KGqhYyBFVGm
+---
+ app/engine.py                 | 43 +++++++++++++++++++++++
+ tools/selftest/guard_check.py | 15 ++++++++
+ tools/selftest/weekly_sim.py  | 65 +++++++++++++++++++++++++++++++++++
+ 3 files changed, 123 insertions(+)
+
+diff --git a/app/engine.py b/app/engine.py
+index bd5caae..ca4085f 100644
+--- a/app/engine.py
++++ b/app/engine.py
+@@ -76,6 +76,7 @@ class Engine:
+         self._und_wait = {}               # underlying token -> first time a settlement found its price frozen
+         self._und_pinned = set()          # underlyings this engine started streaming for a settlement
+         self._basis = {}                  # future token -> its usual gap to the underlying (see fair_sample)
++        self._late_busy = set(); self._late_at = {}; self._late_pool = None   # fresh price for resting orders (see _late_for_resting)
+         self._fair_ut = {}; self._fair_pins = set(); self._fair_pre = set(); self._fair_pinned_at = 0.0
+         self._exp_avg = {}                # (underlying token, expiry day) -> {"v": 3:00-3:30 pm average or None, "first", "last"}
+         self._pins = set()                # contracts kept streaming because a position or a resting order needs their price
+@@ -1340,6 +1341,44 @@ class Engine:
+         self._emit(o.user_id, {"type": "order", "order": self.order_dict(o)})
+         return False
+ 
++    # ---- resting orders and a price that arrived late (found 5 Dec 2026) --------------------------------------
++    # Since 4 Dec 2026 a user's order is not filled on a streamed price that reached us more than
++    # max_exchange_lag_sec behind the exchange: a fresh one is fetched first. That was asked only when the order
++    # was SENT. A limit order priced through the late book passed (the fresh price was fetched, the limit was not
++    # yet reached on it, the order rested) and was filled half a second later by the next late price of the
++    # stream: with the stream 10 s behind and the exchange 1% higher, a NIFTY lot was bought at the old 24,326.55
++    # while a market order paid 24,574.21 (18,000 coins a lot); a stop-loss and a target were filled on the late
++    # book the same way. A resting order is now not filled on such a price either: a fresh one is fetched (at most
++    # one request a second per contract, in the same single lane as the orders' own) and the order is looked at
++    # again on it, so a stop-loss still protects while the stream is behind. No fresh price: it keeps waiting.
++    def _late_for_resting(self, db: Session, ins, tick) -> bool:
++        if ins is None or ins.exchange not in self.THIN_EXCHANGES:
++            return False
++        mx = self.guard_settings(db)["max_exchange_lag_sec"]
++        return mx > 0 and ((tick or {}).get("lag") or 0) > mx
++
++    def _fresh_for_resting(self, token: int):
++        now = time.time()
++        if token in self._late_busy or now - self._late_at.get(token, 0.0) < 1.0:
++            return
++        self._late_busy.add(token)
++        if self._late_pool is None:
++            from concurrent.futures import ThreadPoolExecutor
++            self._late_pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="fresh-resting")
++
++        async def _run():
++            try:
++                got = await asyncio.get_event_loop().run_in_executor(self._late_pool, self.feed.refresh_quote, token)
++                for d in got or ():
++                    self.feed._publish(d)          # its listeners bring _process_pending back, on the fresh price
++            except Exception:
++                log.exception("fresh price for a resting order failed")
++            finally:
++                self._late_busy.discard(token); self._late_at[token] = time.time()
++                if len(self._late_at) > 5000:
++                    self._late_at.clear()
++        asyncio.get_event_loop().create_task(_run())
++
+     # ---- tick handling: pending orders ------------------------------------------
+     def _on_tick(self, tick: dict):
+         tok = tick["token"]
+@@ -1362,6 +1401,10 @@ class Engine:
+                     return
+                 ins = self.feed.instruments.get(token)
+                 tick = self.feed.prices.get(token) or {}
++                if self._late_for_resting(db, ins, tick):
++                    if self.tradable_now(ins):
++                        self._fresh_for_resting(token)
++                    return          # nothing rests on a price that left the exchange seconds ago
+                 on, _, _ = self.liquidity_settings(db)
+                 bid, ask = tick.get("bid"), tick.get("ask")
+                 for o in orders:
+diff --git a/tools/selftest/guard_check.py b/tools/selftest/guard_check.py
+index e4db5cf..d80b798 100644
+--- a/tools/selftest/guard_check.py
++++ b/tools/selftest/guard_check.py
+@@ -125,6 +125,21 @@ ok("...and with that rule set to 0 by the owner the late price is used as before
+ settings(own, max_exchange_lag_sec=3)
+ time.sleep(1.5)
+ 
++# ---- a RESTING order and a price that arrives late (5 Dec 2026) ----
++# The rule above was asked only when an order was sent: a limit priced through the late book rested and was then
++# filled by the stream's next late price. A resting order is filled only on a price fetched fresh while the stream is late.
++_px = r.json()["order"]["fill_price"]
++f3 = own.post("/api/admin/test/stale", params={"token": T, "late": 8}).json()["fetched"]
++time.sleep(1.2)
++r = u.post("/api/orders", json={"token": T, "side": "BUY", "lots": 1, "order_type": "LIMIT", "limit_price": round(_px * 1.01, 1)})
++_oid = r.json().get("order", {}).get("id")
++time.sleep(4.0)
++f4 = own.post("/api/admin/test/stale", params={"token": T, "late": 0}).json()["fetched"]
++_st = [o for o in u.get("/api/orders").json() if o["id"] == _oid]
++ok("a limit order resting while the stream is 8 seconds behind the exchange is not filled by the late stream: a fresh price is fetched for it, and it fills on that",
++   r.status_code == 200 and _st and _st[0]["status"] == "FILLED" and f4 >= f3 + 2, f"{r.text[:160]} {_st[:1]} fetched {f3}->{f4}")
++time.sleep(1.5)
++
+ # ---- thin futures: new positions only ----
+ settings(own, fut_max_spread_pct=0.0001)
+ time.sleep(1.1)
+diff --git a/tools/selftest/weekly_sim.py b/tools/selftest/weekly_sim.py
+index a29dd40..74d9113 100644
+--- a/tools/selftest/weekly_sim.py
++++ b/tools/selftest/weekly_sim.py
+@@ -2673,6 +2673,71 @@ feed._refcount.pop(FF, None); feed._refcount.pop(FIX, None); engine.fair_sample(
+ ok("fair price: when nobody watches the future any more its stock is no longer kept streaming", FS not in engine._fair_pins)
+ # ==== end of the fair-price block ===========================================================================================
+ 
++# ==== 5 Dec 2026: resting orders and a price that arrived late; the fair price and a late stock price =======================
++# The late-price rule of 4 Dec (max_exchange_lag_sec) was asked only when an order was sent: a limit priced through the late
++# book rested for half a second and was filled by the stream's next late price (18,000 coins a NIFTY lot with the exchange 1%
++# higher); a resting stop and target were filled on the late book too. And the fair price took the stock's price however late.
++_set(db, "max_exchange_lag_sec", "3"); db.commit()
++_lq = lambda: sum(p.qty for p in db.query(Position).filter_by(user_id=users["fair"].id, token=FIX, is_closed=False))
++
++
++def _ibook(bid, ask, lag=None, src=None):
++    feed.set(FIX, (bid + ask) / 2)
++    feed.prices[FIX].update({"bid": bid, "ask": ask, "bids": [(bid, 10 ** 7, 5)], "asks": [(ask, 10 ** 7, 5)], "ts": time.time()})
++    if lag is not None:
++        feed.prices[FIX]["lag"] = lag
++    if src:
++        feed.prices[FIX]["src"] = src
++    return dict(feed.prices[FIX])
++
++
++def _pend():
++    engine._consumed.clear(); run(engine._process_pending(FIX, feed.prices[FIX]["ltp"])); run(asyncio.sleep(0.25)); db.expire_all()
++
++
++_asked, _fresh = [], [None]
++_rq0 = feed.refresh_quote
++feed.refresh_quote = lambda t: (_asked.append(t), _fresh[0])[1]
++feed._refcount[FIX] = 1
++_ibook(26349.0, 26351.0)
++_l1 = engine.place_order(db, users["fair"], FIX, "BUY", 1, order_type="LIMIT", limit_price=26351.0); stamp()
++_ibook(26349.0, 26351.0, lag=9.0)                         # the stream's next price left the exchange 9 s ago
++_pend(); db.refresh(_l1)
++ok("late price: a limit buy reached only by a price that arrived 9 s behind the exchange is NOT filled on it; a fresh price is asked for",
++   _l1.status == "OPEN" and _lq() == 0 and _asked == [FIX], f"{_l1.status} {_l1.fill_price} asked {_asked}")
++engine._late_at.clear()
++_fresh[0] = [{k: v for k, v in _ibook(26612.0, 26614.0, src="fetched").items()}]     # the exchange is really 1% higher
++_ibook(26349.0, 26351.0, lag=9.0)
++_pend(); db.refresh(_l1)
++ok("late price: ...the fresh price (1% higher) is put in its place and the limit keeps waiting: nothing bought at the old 26,351",
++   _l1.status == "OPEN" and _lq() == 0 and feed.prices[FIX]["ask"] == 26614.0 and "lag" not in feed.prices[FIX], f"{_l1.status} {feed.prices[FIX].get('ask')}")
++engine.cancel_order(db, users["fair"], _l1.id); stamp()
++_ibook(26349.0, 26351.0)
++_s1 = engine.place_order(db, users["fair"], FIX, "BUY", 1, order_type="SL", trigger_price=26352.0); stamp()
++engine._late_at.clear(); _fresh[0] = None
++_ibook(26352.0, 26354.0, lag=9.0)                         # the late stream reaches the trigger
++_pend(); db.refresh(_s1)
++ok("late price: a resting stop-loss reached by a late price is not filled on the late book", _s1.status == "OPEN" and _lq() == 0, f"{_s1.status} {_s1.fill_price}")
++engine._late_at.clear()
++_fresh[0] = [_ibook(26612.0, 26614.0, src="fetched")]
++_ibook(26352.0, 26354.0, lag=9.0)
++_pend(); run(engine._process_pending(FIX, 26613.0)); db.expire_all(); db.refresh(_s1)
++ok("late price: ...it is filled on the price fetched fresh (26,614), so a stop still protects while the stream is behind",
++   _s1.status == "FILLED" and near(_s1.fill_price, 26614.0, 0.001) and _lq() == 75, f"{_s1.status} {_s1.fill_price}")
++_l2 = engine.place_order(db, users["fair"], FIX, "SELL", 1, order_type="LIMIT", limit_price=26612.0); stamp()
++_ibook(26612.0, 26614.0, lag=2.0)                         # 2 s behind is inside the 3 s allowed
++_pend(); db.refresh(_l2)
++ok("late price: a price that arrived 2 s behind (inside the 3 s allowed) fills a resting order as before", _l2.status == "FILLED" and near(_l2.fill_price, 26612.0, 0.001) and _lq() == 0, f"{_l2.status} {_l2.fill_price}")
++_set(db, "max_exchange_lag_sec", "0"); db.commit()
++_l3 = engine.place_order(db, users["fair"], FIX, "BUY", 1, order_type="LIMIT", limit_price=26614.0); stamp()
++_ibook(26612.0, 26614.0, lag=9.0); _n0 = len(_asked)
++_pend(); db.refresh(_l3)
++ok("late price: with the rule set to 0 by the owner a late price fills a resting order as before, and nothing is fetched", _l3.status == "FILLED" and len(_asked) == _n0, f"{_l3.status} {len(_asked) - _n0}")
++_set(db, "max_exchange_lag_sec", "3"); db.commit()
++_ibook(26612.0, 26614.0); trade("fair", FIX, "SELL", 1)
++feed.refresh_quote = _rq0; feed._refcount.pop(FIX, None)
++# ==== end of the late-price block ===========================================================================================
++
+ if __name__ == "__main__":
+     print(f"\nWEEKLY SIMULATION: {checks['pass']} passed, {checks['fail']} failed")
+     sys.exit(1 if checks["fail"] else 0)
+-- 
+2.43.0
+

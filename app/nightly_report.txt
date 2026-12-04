@@ -1,30 +1,31 @@
-limefx officers' nightly audit, 4 Dec 2026 (IST). LOOPHOLE FOUND AND FIXED: a master could give a new user a name that made another account impossible to delete.
+limefx officers' nightly audit, 5 Dec 2026 (IST). LOOPHOLE FOUND, FIX WAITING FOR YOU: three ways round the 4 Dec trading rules (below). Also FAULT FOUND AND FIXED: the whole site could stop answering for 30 seconds.
 
-Before: deleting an account renames it with a special ending. A master could create a user whose name already carried that ending for someone else's account (yours or another master's); deleting that account then always ended in an error. Now such names are refused. No coins or data were involved. The 10:05 am check will say if such a name exists on the real site.
+Waiting for you: open Claude, say "put security-fix/2026-12-05 live" (or name the item). Each made coins in our test where a normal market order lost:
+1. A stop order on a stock future is not given the fair price (+2,196 coins a lot).
+2. When prices reach us late, a limit order placed through the market still fills on the late price (+5,834 to +17,097 a NIFTY lot). The fix makes such new-position orders wait for a price on time; exits untouched. Please read your delay report first: it shows how often live prices are late.
+3. A stock future nobody was watching has no fair price for its first 20 seconds, also at the opening and in next month's contracts (+2,252 a lot). The fix refuses new positions for those seconds: a new message for users, your words.
+The watched trader can carry on with stop or limit orders or next month's contract: look at his stock-future fills since 4 Dec 2 pm. Nothing on live was changed for these.
 
-Technology: found, fixed. Clean start, all jobs running, domain alarm works. Killed three times mid-trading, once during margin calls: no order lost or doubled. 100 users OK: screens 18 ms, orders 1.6 s (1.5 s is your wait). Fixed: a domain reminder that failed to send was never retried; each backup left two tiny leftover files.
+Technology: found, fixed. Since 14 Nov the site could freeze 30 seconds while someone traded Forex or Global (3 times in 22 test minutes; none after). Nobody gained; a square-off could be late. Also fixed: a 2-second pause after each start. Clean start, eleven jobs, job-stopped alarm works, four forced restarts with 5,000 orders: none lost or doubled. Old database starts unchanged. Backup good. 100 users OK: screens 16 ms, orders 1.6 s (1.5 is your wait).
 
-Security: found (above). Also fixed: while the price source did not answer, one user pressing Buy every second kept others waiting up to a minute; now each waiting order is told at once to try again. Fixed: a stop or target that sold part of a position could show the wrong lots in the Order Book (coins were right; old lines stay). The six changes of 3 Dec and Monday's timings attacked in all seven markets (NSE, BSE, MCX, Currency, Forex, Global, Crypto): no way round. 21 sweep rows. No-login sweep clean. Software weaknesses: nothing new.
+Security: found (above). All 121 addresses tried with no login, as user and as master: clean; the delay report answers only you. Login lock, two-step login hold. All seven markets attacked (NSE, BSE, MCX, Currency, Forex, Global, Crypto), 10 older attack families. Software weaknesses: nothing new. No real password or key in the code.
 
-Accounts: clean. About 8,950 figures on screens and Excel agree to the paisa; commission recomputed on 126 trades; seven days add up to the week.
+Accounts: clean. About 14,500 figures on screens and Excel agree; commission recomputed on 206 trades with new settings. Fair-price and slippage fills are one price everywhere; your note shows only to you.
 
-Price: clean. Fills, closing and carried prices right in seven markets. The 3:00-3:30 average walked through: complete at 3:31 settles; incomplete waits. MCX and Currency expiries by hand: right.
+Price: found, fixed: the fair price used a stock price that itself came late (buyer paid 0.39% over the offer); a waiting limit order hid offers from others. Proven in seven markets: live fills, closing and carried prices, 3:26 pm square-off, a stock contract's expiry on its 3:00-3:30 average.
 
-UI: found, fixed. On small phones the order sheet cut off the sellers' quantity (400 read as 4): it now fits, in slightly smaller type. A loss on the P&L page could break after its minus sign. The Install banner had a dead button, now hidden. 65 buttons pressed, all work.
+UI: found, fixed: your Settings page had no box for "price may arrive this late" (3 s); it has one now, and the fair-price box says stock futures. Save button on a small phone back in its box.
 
-Risk: rules held. After a 10% gap a full account ends about 1.7 times its coins below zero in Currency, 3 times in Crypto, Forex and Global (unchanged). The 3 Dec fixes held in hard moves. Nothing is squared off on an old price.
+Risk: rules held, figures unchanged: after a 10% gap a full account ends about 1.7 times its coins below zero in Currency, 3 times in Crypto, Forex, Global. Stock futures square off at the book as you defined.
 
-User experience: clean. A new user is never stuck; every step under 3 seconds. Nothing reworded. Nine small points noted.
+User experience: found, fixed: a maintenance pop-up stayed after you cancelled the maintenance. New user never stuck, steps under 3 seconds.
 
 Compliance (housekeeping, not a legal opinion): access, records, user data, wording in order. No terms or risk note yet (known). Legal matters: your lawyer and accountant.
 
-Release: approved by an independent reviewer, nothing held; his three remarks taken in. Full tests passed twice.
+Release: independent reviewer held one fix (it could have delayed honest stop-losses when prices are late); a smaller version is item 2. He had two daily checks corrected; the rest approved. Full tests passed twice.
 
-Daily checks added: forged names; a flip cancels the old stop in every market; every charge left the coins once; backups folder clean. Nine on the private copy.
+Daily checks added: fair-price rule is working; users never see your notes; a moved fill is one price in the books.
 
-Waiting for you: open Claude, say "put security-fix/2026-12-04 live" (or name the item):
-1. No new intraday order in the last 60 seconds before the square-off time (now it is closed again in seconds, with no hold and no exit slippage).
-2. Show "Price feed down" when crypto or forex prices stop arriving (it would also show in the nightly forex pause).
-Also: a second backup after the close? A stock contract trades to 3:45 on expiry day though its price is fixed at 3:30. A waiting order on a thin contract says only OPEN. Delete test account "audit2" if it still exists.
+Also for you: the fair price can fill an honest seller up to 2% under the screen when a stock stands still at its circuit: keep or soften? The delay figure is sent to users' browsers (on no screen): hide it? A screen for your delay report? Still waiting: security-fix/2026-12-04.
 
-Not tested: restore drill, 300 users (Sunday); a stock contract's expiry.
+Not tested: restore drill, 300 users (Sunday); real midnight on the dashboard; live delay figures.

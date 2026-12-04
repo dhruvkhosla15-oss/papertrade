@@ -744,6 +744,78 @@ def ui_block_4dec(br, actx, uctx, ok):
         ok("UI block 4 Dec (360 wide phone) ran to its end", False, repr(e)[:300])
 
 
+def ui_block_5dec(br, actx, uctx, ok):
+    """UI / user experience officer, 5 Dec 2026, the owner's page. (1) Order guard: the three figures added on 4 Dec
+    (stock-futures slippage, fair-price fill, how late a price may arrive from the exchange) each have a box that
+    shows the stored figure, sends it on Save and comes back as the server kept it; the third had no box at all
+    (it could only be changed by a hand-made request), and the fair-price box said "its stock or index" although
+    index futures are never filled that way. (2) User panel on a 360 wide phone: Save stood 6 px outside the
+    Trading access box and both buttons broke into three lines. (3) User app: a "Scheduled maintenance" pop-up
+    that was still open when the Master cancelled or moved the maintenance stayed on the screen with the old time."""
+    A = actx.request
+    def until(page, js, ms=12000):
+        try:
+            page.wait_for_function(js if js.lstrip().startswith(("(", "async")) else "() => (" + js + ")", timeout=ms); return True
+        except Exception:
+            return False
+    cur = A.get(f"{B}/api/admin/settings").json()
+    keys = ("stock_fut_slippage_pct", "fair_gap_pct", "max_exchange_lag_sec")
+    ctx = br.new_context(viewport={"width": 1440, "height": 900}); ctx.add_cookies(actx.cookies()); page = ctx.new_page()
+    try:
+        page.goto(f"{B}/admin"); until(page, "typeof users !== 'undefined' && document.querySelectorAll('#uTbl tbody tr').length > 0", 15000)
+        page.evaluate("() => document.querySelector('[data-nav=\"settings\"]').click()"); until(page, "!!document.querySelector('#gHold') && document.querySelector('#gHold').value !== ''")
+        box = lambda: page.evaluate("() => ['gSlipStk', 'gFair', 'gLag'].map(i => { const e = document.querySelector('#' + i); return e && e.closest('#nav-settings .row') && e.getClientRects().length ? e.value : null; })")
+        first = box()
+        shown = all(v is not None and v != "" and abs(float(v) - float(cur[k])) < 1e-9 for v, k in zip(first, keys))
+        label = page.evaluate("() => { const e = document.querySelector('#gFair'); return e ? e.parentElement.textContent : ''; }")
+        sent = kept = False
+        if shown:
+            for i, v in (("gSlipStk", "0.25"), ("gFair", "0.08"), ("gLag", "7")):
+                page.fill("#" + i, v)
+            page.click("#mSave"); page.wait_for_timeout(1500)
+            now = A.get(f"{B}/api/admin/settings").json()
+            sent = [now[k] for k in keys] == [0.25, 0.08, 7.0]
+            page.fill("#gLag", "999"); page.fill("#gFair", "99"); page.click("#mSave")
+            kept = until(page, "document.querySelector('#gLag').value === '60' && document.querySelector('#gFair').value === '5'", 8000)
+        ok("Master Settings, order guard: stock-futures slippage, fair-price fill and 'a price may arrive this late' each have a box that shows the stored figure, is sent on Save and comes back as the server kept it (999 typed, 60 kept); the fair-price box speaks of stock futures only",
+           shown and sent and kept and "Stock futures" in label and "index" not in label, f"boxes at first {first} (server {[cur[k] for k in keys]}), sent {sent}, kept {kept}, label {label!r}")
+    except Exception as e:
+        ok("UI block 5 Dec (owner's Settings) ran to its end", False, repr(e)[:300])
+    finally:
+        A.post(f"{B}/api/admin/settings", data={"margin_pct": cur["margin_pct"], **{k: cur[k] for k in keys}})
+        ctx.close()
+    ctx = br.new_context(viewport={"width": 360, "height": 780}); ctx.add_cookies(actx.cookies()); page = ctx.new_page()
+    try:
+        page.goto(f"{B}/admin"); until(page, "typeof users !== 'undefined' && document.querySelectorAll('#uTbl tbody tr').length > 0", 15000)
+        page.evaluate("() => document.querySelector('#uTbl tbody tr td').click()")
+        got = until(page, "!!document.querySelector('#accUsrSave') && document.querySelector('#accUsrSave').getClientRects().length > 0", 10000)
+        m = page.evaluate("""() => { const b = document.querySelector('#accUsrSave'), d = document.querySelector('#accUsrDef'), box = b && b.closest('details');
+            if (!b || !d || !box) return null; const r = b.getBoundingClientRect(), x = box.getBoundingClientRect();
+            return {save_right: Math.round(r.right), box_right: Math.round(x.right), save_h: Math.round(r.height), def_h: Math.round(d.getBoundingClientRect().height)}; }""") if got else None
+        ok("Master, user panel on a 360 wide phone: 'Same as default' and 'Save' of Trading access are inside their box, each on one line",
+           bool(m) and m["save_right"] <= m["box_right"] - 4 and m["save_h"] <= 48 and m["def_h"] <= 48, m)
+    except Exception as e:
+        ok("UI block 5 Dec (user panel on a phone) ran to its end", False, repr(e)[:300])
+    ctx.close()
+    # (3) the maintenance pop-up follows the Master: one still open when he cancels the maintenance is taken away
+    # (it went on saying "unavailable today at ..." with no maintenance planned, and named the old time after a change)
+    ctx = br.new_context(viewport={"width": 412, "height": 800}, service_workers="block"); page = ctx.new_page()
+    try:
+        from datetime import datetime as _dt, timedelta as _td
+        at = (_dt.utcnow() + _td(hours=5, minutes=30) + _td(minutes=40)).strftime("%H:%M")
+        A.post(f"{B}/api/admin/maintenance", data={"at": at, "minutes": 10, "message": "site check"})
+        page.goto(f"{B}/")
+        up = until(page, "[...document.querySelectorAll('.mpop')].some(e => e.innerText.includes('Scheduled maintenance'))", 30000)
+        A.delete(f"{B}/api/admin/maintenance")
+        gone = up and until(page, "![...document.querySelectorAll('.mpop')].some(e => e.innerText.includes('Scheduled maintenance')) && document.querySelector('#maintBar').classList.contains('hidden')", 45000)
+        ok("User app: a maintenance pop-up still open when the Master cancels the maintenance is taken away with the bar", up and gone, f"pop-up shown {up}, gone after Clear {gone}")
+    except Exception as e:
+        ok("UI block 5 Dec (maintenance pop-up) ran to its end", False, repr(e)[:300])
+    finally:
+        A.delete(f"{B}/api/admin/maintenance")
+        ctx.close()
+
+
 def main():
     with sync_playwright() as pw:
         br = pw.chromium.launch()
@@ -1554,6 +1626,7 @@ def main():
         ui_block_2dec(br, actx, uctx, ok)          # UI / user experience officer's block, 2 Dec 2026 (above main)
         ui_block_3dec(br, actx, uctx, ok)          # UI / user experience officer's block, 3 Dec 2026 (above main)
         ui_block_4dec(br, actx, uctx, ok)          # UI / user experience officer's block, 4 Dec 2026 (above main)
+        ui_block_5dec(br, actx, uctx, ok)          # UI / user experience officer's block, 5 Dec 2026 (above main)
 
         tech_block(br, actx, ok)                          # Technology officer's block, 25 Nov 2026 (above main)
 

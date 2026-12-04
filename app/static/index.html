@@ -1238,12 +1238,13 @@ boot();
   const tm=ms=>new Date(ms).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}).toLowerCase();
   function render(){const now=Date.now();
     if(m&&now>m.at_ms+(m.minutes+30)*60000)m=null;
+    {const o=document.querySelector('.mpop[data-maint]');if(o&&(!m||o.dataset.maint!==m.at))o.remove();}   /* a maintenance pop-up still open when the Master moved or cancelled the maintenance went on naming the old time (found 5 Dec 2026): it is taken away; a moved one is shown again below with its new time */
     const during=m&&now>=m.at_ms&&(now<m.at_ms+m.minutes*60000||fails>=2);
     if(during){bar.className='maintbar now';bar.innerHTML=`<div><b>Under maintenance</b> — limeFX will be back in a few minutes. Orders can't be placed right now; your positions and balance are safe.</div>`;}
     else if(m&&now<m.at_ms){bar.className='maintbar';bar.innerHTML=`<div><b>Scheduled maintenance at ${tm(m.at_ms)}</b> — about ${m.minutes} min. The app will be briefly unavailable; pending orders are not watched during that time.${m.message?' '+m.message.replace(/</g,'&lt;'):''}</div>`;
       let seen='';try{seen=localStorage.getItem('lfx_maint_seen')||'';}catch(e){}
       if(seen!==m.at&&!document.querySelector('.mpop')){try{localStorage.setItem('lfx_maint_seen',m.at);}catch(e){}
-        const d=document.createElement('div');d.className='mpop';d.innerHTML=`<div class="box"><b style="font-size:16px">Scheduled maintenance</b><p class="small" style="margin:8px 0 14px;line-height:1.5">limeFX will be briefly unavailable today at <b>${tm(m.at_ms)}</b> for about ${m.minutes} minutes. Your positions and balance are not affected. Pending limit and stop-loss orders are not watched during that time.${m.message?'<br><br>'+m.message.replace(/</g,'&lt;'):''}</p><button style="width:100%">OK</button></div>`;
+        const d=document.createElement('div');d.className='mpop';d.dataset.maint=m.at;d.innerHTML=`<div class="box"><b style="font-size:16px">Scheduled maintenance</b><p class="small" style="margin:8px 0 14px;line-height:1.5">limeFX will be briefly unavailable today at <b>${tm(m.at_ms)}</b> for about ${m.minutes} minutes. Your positions and balance are not affected. Pending limit and stop-loss orders are not watched during that time.${m.message?'<br><br>'+m.message.replace(/</g,'&lt;'):''}</p><button style="width:100%">OK</button></div>`;
         d.querySelector('button').onclick=()=>d.remove();document.body.appendChild(d);}}
     else if(fails>=3){bar.className='maintbar now';bar.innerHTML=`<div><b>Can't reach limeFX</b> — retrying. Check your internet connection.</div>`;}
     else bar.className='maintbar hidden';}

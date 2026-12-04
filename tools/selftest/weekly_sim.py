@@ -2333,25 +2333,32 @@ db.commit()
 at(_xat(12, 16)); engine._consumed.clear(); run(engine.session_end_pass()); db.expire_all()
 ok("timing: Currency is unchanged: an intraday position in a currency future on its last day is not squared off at 12:15 pm (it is settled at 12:30 pm as before)",
    _xq("tmis", XC) == 1000, str(_xq("tmis", XC)))
-at(_xat(15, 19)); engine._consumed.clear(); run(engine.session_end_pass()); db.expire_all()
+# Owner's decision of 4 Dec 2026 ("match Zerodha"): from 7 Dec intraday NSE / BSE F&O is squared off at 3:26 pm, every contract.
+at(_xat(15, 25)); engine._consumed.clear(); run(engine.session_end_pass()); db.expire_all()
 _before = _xq("tmis", XF)
-at(_xat(15, 21)); engine._consumed.clear(); run(engine.session_end_pass()); db.expire_all()
-ok("timing: an intraday position in an index contract expiring today is squared off at 3:20 pm (ten minutes before ITS last moment), not at 3:35 pm",
-   _before == 75 and _xq("tmis", XF) == 0, f"{_before} -> {_xq('tmis', XF)}")
-# No NEW intraday position from the intraday square-off time (3 Dec 2026): it was closed again within the minute by
-# the square-off, at the book price, inside the holding time. The clock stands at 3:21 pm of the expiry day.
-_tm0 = _xq("tmis", XF)
-trade("tmis", XF, "BUY", 1, product="MIS", expect=False)                 # the expiring index contract: its intraday time (3:20 pm) has passed
-ok("intraday: no new intraday position in a contract once its intraday square-off time has passed", _xq("tmis", XF) == _tm0 == 0, f"{_tm0} -> {_xq('tmis', XF)}")
-trade("tmis", XSF, "BUY", 1, product="MIS")                              # a stock contract of the same day runs to 3:45 pm: intraday until 3:35 pm
-at(_xat(15, 34)); trade("tmis", F_NIFTY, "BUY", 1, product="MIS")        # a contract not expiring today: intraday until 3:35 pm
+trade("tmis", XSF, "BUY", 1, product="MIS")                              # 3:25 pm: intraday orders are still taken, in a stock contract ...
+trade("tmis", F_NIFTY, "BUY", 1, product="MIS")                          # ... and in a contract not expiring today
 _lim = trade("tmis", F_NIFTY, "BUY", 1, order_type="LIMIT", limit_price=20000.0, product="MIS")      # a resting intraday buy far below the market
-at(_xat(15, 36))
+at(_xat(15, 27))
+# No NEW intraday position from the intraday square-off time (3 Dec 2026): it was closed again within the minute by
+# the square-off, at the book price, inside the holding time.
+_tm0 = _xq("tmis", XF)
+trade("tmis", XF, "BUY", 1, product="MIS", expect=False)                 # the expiring index contract
+ok("intraday: no new intraday position in a contract once its intraday square-off time has passed", _xq("tmis", XF) == _tm0 == 75, f"{_tm0} -> {_xq('tmis', XF)}")
 trade("tmis", F_NIFTY, "BUY", 1, product="MIS", expect=False)
 trade("tmis", XSF, "BUY", 1, product="MIS", expect=False)
-ok("intraday: ... nor at 3:36 pm in any other contract (square-off 3:35 pm), while the position held may still be closed and an overnight order is taken",
+ok("intraday: ... nor at 3:27 pm in any other NSE contract (square-off 3:26 pm), while the position held may still be closed and an overnight order is taken",
    _xq("tmis", F_NIFTY) == 75 and trade("tmis", F_NIFTY, "SELL", 1, product="MIS") is not None and _xq("tmis", F_NIFTY) == 0
    and trade("tmis", F_NIFTY, "BUY", 1, product="NRML") is not None and _xq("tmis", F_NIFTY) == 75, f"{_xq('tmis', F_NIFTY)}")
+engine._consumed.clear(); run(engine.session_end_pass()); db.expire_all()
+ok("timing: intraday positions in NSE F&O are squared off at 3:26 pm — the index contract expiring today and the stock contract alike; the overnight position stays",
+   _before == 75 and _xq("tmis", XF) == 0 and _xq("tmis", XSF) == 0 and _xq("tmis", F_NIFTY) == 75, f"{_before} -> {_xq('tmis', XF)} {_xq('tmis', XSF)} {_xq('tmis', F_NIFTY)}")
+ok("timing: before 7 Dec 2026 the intraday square-off stays ten minutes before the 3:40 pm close",
+   engine.intraday_cutoff("NFO", F_NIFTY, "", datetime(2026, 12, 4, 12, 0)) == datetime(2026, 12, 4, 15, 30)
+   and engine.intraday_cutoff("NFO", F_NIFTY, "", datetime(2026, 12, 7, 12, 0)) == datetime(2026, 12, 7, 15, 26)
+   and engine.intraday_cutoff("BFO", F_NIFTY, "", datetime(2026, 12, 7, 12, 0)) == datetime(2026, 12, 7, 15, 26)
+   and engine.intraday_cutoff("MCX", F_NIFTY, "", datetime(2026, 12, 7, 12, 0)) == datetime.fromisoformat(MC.status("MCX", datetime(2026, 12, 7, 12, 0))["closes_at"]) - timedelta(minutes=10),
+   str(engine.intraday_cutoff("NFO", F_NIFTY, "", datetime(2026, 12, 7, 12, 0))))
 feed.set(F_NIFTY, 19990.0); run(engine._process_pending(F_NIFTY, 19990.0)); db.expire_all(); db.refresh(_lim)
 ok("intraday: a resting intraday order that would open a position after that time is cancelled, not filled",
    _lim.status == "CANCELLED" and "intraday" in (_lim.reason or "") and _xq("tmis", F_NIFTY) == 75, f"{_lim.status} {_lim.reason} {_xq('tmis', F_NIFTY)}")

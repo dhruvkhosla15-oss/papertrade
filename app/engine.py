@@ -1611,7 +1611,7 @@ class Engine:
 
     def intraday_cutoff(self, ex: str, token: int, expiry: str, n: datetime):
         """The moment today from which intraday positions in this contract are squared off: ten minutes before
-        its segment closes (fifteen for Currency), or before the contract's own last moment on its expiry day.
+        its segment closes (fifteen for Currency); NSE / BSE F&O at 3:26 pm from 7 Dec 2026.
         None while the segment is shut or has no intraday square-off."""
         from .market_calendar import status as mstatus, expiry_time_str as _ets
         from .feed.base import kind_of as _kind
@@ -1620,7 +1620,16 @@ class Engine:
         st = mstatus(ex, n)
         if not st["open"]:
             return None
-        sq = datetime.fromisoformat(st["closes_at"]) - timedelta(minutes=SQUARE_OFF_MIN.get(ex, 10))
+        closes = datetime.fromisoformat(st["closes_at"])
+        sq = closes - timedelta(minutes=SQUARE_OFF_MIN.get(ex, 10))
+        if ex in ("NFO", "BFO"):
+            # Owner's decision, 4 Dec 2026 ("match Zerodha"): from 7 Dec 2026 intraday NSE / BSE F&O positions are
+            # squared off at 3:26 pm, as that broker does, for every contract — also one expiring that day (an
+            # index contract then stops at 3:30 pm). On a day with other hours (a special session) the ten
+            # minutes before the close stay.
+            from .market_calendar import eq_new_rules as _new, EQ_CLOSE_NEW as _c
+            if _new(n.date()) and closes.time().replace(tzinfo=None) == _c:
+                return datetime.combine(n.date(), datetime.strptime("15:26", "%H:%M").time())
         if expiry == n.date().isoformat() and ex in ("NFO", "BFO"):
             # a contract expiring today may stop before the segment closes (an index contract at 3:30 pm from
             # 7 Dec 2026): ten minutes before its own last moment. NSE / BSE only: a currency contract on its last

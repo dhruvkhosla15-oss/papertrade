@@ -1,31 +1,31 @@
-limefx officers' nightly audit, 5 Dec 2026 (IST). LOOPHOLE FOUND, FIX WAITING FOR YOU: three ways round the 4 Dec trading rules (below). Also FAULT FOUND AND FIXED: the whole site could stop answering for 30 seconds.
+limefx officers' nightly audit, 5 Dec 2026 (IST). LOOPHOLE FOUND, FIX WAITING FOR YOU: three ways round the 4 Dec trading rules (below). Also FIXED: the site could freeze for 30 seconds.
 
-Waiting for you: open Claude, say "put security-fix/2026-12-05 live" (or name the item). Each made coins in our test where a normal market order lost:
+Waiting for you: open Claude, say "put security-fix/2026-12-05 live" (or name the item). Each won coins in our test:
 1. A stop order on a stock future is not given the fair price (+2,196 coins a lot).
-2. When prices reach us late, a limit order placed through the market still fills on the late price (+5,834 to +17,097 a NIFTY lot). The fix makes such new-position orders wait for a price on time; exits untouched. Please read your delay report first: it shows how often live prices are late.
+2. When prices reach us late, a limit order placed through the market still fills on the late price (+5,834 to +17,097 a NIFTY lot). The fix makes such orders wait for a price on time; exits untouched. Read your delay report first: it shows how often live prices are late.
 3. A stock future nobody was watching has no fair price for its first 20 seconds, also at the opening and in next month's contracts (+2,252 a lot). The fix refuses new positions for those seconds: a new message for users, your words.
-The watched trader can carry on with stop or limit orders or next month's contract: look at his stock-future fills since 4 Dec 2 pm. Nothing on live was changed for these.
+The watched trader can carry on with stop or limit orders or next month's contract: look at his stock-future fills since 4 Dec 2 pm.
 
-Technology: found, fixed. Since 14 Nov the site could freeze 30 seconds while someone traded Forex or Global (3 times in 22 test minutes; none after). Nobody gained; a square-off could be late. Also fixed: a 2-second pause after each start. Clean start, eleven jobs, job-stopped alarm works, four forced restarts with 5,000 orders: none lost or doubled. Old database starts unchanged. Backup good. 100 users OK: screens 16 ms, orders 1.6 s (1.5 is your wait).
+Technology: found, fixed. Since 14 Nov the site could freeze 30 seconds while someone traded Forex or Global (3 times in our test; none after). Nobody gained. Also fixed: a 2-second pause after each start. Clean start, eleven jobs, job-stopped alarm works, four forced restarts: no order lost or doubled. Backup good. 100 users OK: screens 16 ms, orders 1.6 s (1.5 is your wait).
 
-Security: found (above). All 121 addresses tried with no login, as user and as master: clean; the delay report answers only you. Login lock, two-step login hold. All seven markets attacked (NSE, BSE, MCX, Currency, Forex, Global, Crypto), 10 older attack families. Software weaknesses: nothing new. No real password or key in the code.
+Security: found (above). All 121 addresses tried with no login, as user and as master: clean; the delay report answers only you. Login lock and two-step login hold. Seven markets attacked (NSE, BSE, MCX, Currency, Forex, Global, Crypto), 10 older attack families. Software: nothing new.
 
-Accounts: clean. About 14,500 figures on screens and Excel agree; commission recomputed on 206 trades with new settings. Fair-price and slippage fills are one price everywhere; your note shows only to you.
+Accounts: clean. About 14,500 figures on screens and Excel agree; commission recomputed on 206 trades with new settings. Fair-price fills are one price everywhere; your note shows only to you.
 
-Price: found, fixed: the fair price used a stock price that itself came late (buyer paid 0.39% over the offer); a waiting limit order hid offers from others. Proven in seven markets: live fills, closing and carried prices, 3:26 pm square-off, a stock contract's expiry on its 3:00-3:30 average.
+Price: found, fixed: the fair price used a stock price that itself came late (buyer paid 0.39% over the offer); a waiting limit order hid offers from others. Proven in seven markets: live fills, closing and carried prices; the 3:26 pm square-off; a stock contract's expiry.
 
 UI: found, fixed: your Settings page had no box for "price may arrive this late" (3 s); it has one now, and the fair-price box says stock futures. Save button on a small phone back in its box.
 
-Risk: rules held, figures unchanged: after a 10% gap a full account ends about 1.7 times its coins below zero in Currency, 3 times in Crypto, Forex, Global. Stock futures square off at the book as you defined.
+Risk: rules held, figures unchanged: after a 10% gap a full account ends about 1.7 times its coins below zero in Currency, 3 times in Crypto, Forex, Global.
 
-User experience: found, fixed: a maintenance pop-up stayed after you cancelled the maintenance. New user never stuck, steps under 3 seconds.
+User experience: found, fixed: a maintenance pop-up stayed after you cancelled the maintenance. New user never stuck.
 
 Compliance (housekeeping, not a legal opinion): access, records, user data, wording in order. No terms or risk note yet (known). Legal matters: your lawyer and accountant.
 
-Release: independent reviewer held one fix (it could have delayed honest stop-losses when prices are late); a smaller version is item 2. He had two daily checks corrected; the rest approved. Full tests passed twice.
+Release: independent reviewer held one fix (it could have delayed honest stop-losses when prices are late); a smaller version is item 2. Rest approved after two checks were corrected. Full tests passed twice.
 
 Daily checks added: fair-price rule is working; users never see your notes; a moved fill is one price in the books.
 
-Also for you: the fair price can fill an honest seller up to 2% under the screen when a stock stands still at its circuit: keep or soften? The delay figure is sent to users' browsers (on no screen): hide it? A screen for your delay report? Still waiting: security-fix/2026-12-04.
+Also for you: the fair price can fill an honest seller up to 2% under the screen when a stock stands still at its circuit: keep or soften? The delay figure is sent to users' browsers (on no screen): hide it? A screen for the delay report? Still waiting: security-fix/2026-12-04.
 
-Not tested: restore drill, 300 users (Sunday); real midnight on the dashboard; live delay figures.
+Not tested: restore drill, 300 users (Sunday); live delay figures.

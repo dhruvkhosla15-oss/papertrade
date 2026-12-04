@@ -750,7 +750,8 @@ def ui_block_5dec(br, actx, uctx, ok):
     shows the stored figure, sends it on Save and comes back as the server kept it; the third had no box at all
     (it could only be changed by a hand-made request), and the fair-price box said "its stock or index" although
     index futures are never filled that way. (2) User panel on a 360 wide phone: Save stood 6 px outside the
-    Trading access box and both buttons broke into three lines."""
+    Trading access box and both buttons broke into three lines. (3) User app: a "Scheduled maintenance" pop-up
+    that was still open when the Master cancelled or moved the maintenance stayed on the screen with the old time."""
     A = actx.request
     def until(page, js, ms=12000):
         try:
@@ -796,6 +797,23 @@ def ui_block_5dec(br, actx, uctx, ok):
     except Exception as e:
         ok("UI block 5 Dec (user panel on a phone) ran to its end", False, repr(e)[:300])
     ctx.close()
+    # (3) the maintenance pop-up follows the Master: one still open when he cancels the maintenance is taken away
+    # (it went on saying "unavailable today at ..." with no maintenance planned, and named the old time after a change)
+    ctx = br.new_context(viewport={"width": 412, "height": 800}, service_workers="block"); page = ctx.new_page()
+    try:
+        from datetime import datetime as _dt, timedelta as _td
+        at = (_dt.utcnow() + _td(hours=5, minutes=30) + _td(minutes=40)).strftime("%H:%M")
+        A.post(f"{B}/api/admin/maintenance", data={"at": at, "minutes": 10, "message": "site check"})
+        page.goto(f"{B}/")
+        up = until(page, "[...document.querySelectorAll('.mpop')].some(e => e.innerText.includes('Scheduled maintenance'))", 30000)
+        A.delete(f"{B}/api/admin/maintenance")
+        gone = up and until(page, "![...document.querySelectorAll('.mpop')].some(e => e.innerText.includes('Scheduled maintenance')) && document.querySelector('#maintBar').classList.contains('hidden')", 45000)
+        ok("User app: a maintenance pop-up still open when the Master cancels the maintenance is taken away with the bar", up and gone, f"pop-up shown {up}, gone after Clear {gone}")
+    except Exception as e:
+        ok("UI block 5 Dec (maintenance pop-up) ran to its end", False, repr(e)[:300])
+    finally:
+        A.delete(f"{B}/api/admin/maintenance")
+        ctx.close()
 
 
 def main():

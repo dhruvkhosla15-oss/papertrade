@@ -5017,3 +5017,16 @@ screens 33/0, site 336/0.
   behind the price feed"). In progress: an order is filled only on a price the exchange stamped after the order
   arrived, else on the standing price once the feed is proven healthy over the wait, else refused as not
   available; per-user markout record. Not released; the owner is told before it is.
+- 5 Dec evening, branch `causal`, BUILT AND TESTED, NOT RELEASED (owner to say yes):
+  - engine.price_after: an order and a waiting order (entry or exit) on NSE / BSE / MCX / Currency is filled
+    only on a price the exchange stamped at or after the order arrived; if the contract sends nothing new for
+    causal_wait_sec (2.5 s after the 1.5 s wait) the standing price is used only if feed.healthy() (something
+    received in the last 5 s, no wait above 1 s inside the server in the last 10 s, median delay against the
+    exchange at most max_exchange_lag_sec); else one fresh quote, taken only if stamped around or after the
+    order; else refused: "This contract is not available for trading at the moment. Please try again shortly".
+  - app/markout.py: table markouts, price 5 / 30 / 60 s after every real user's fill; GET /api/admin/markouts;
+    flagged users (>= 20 fills, >= 0.05% ahead on average and >= 65% ahead after 30 s) in the daily watch.
+  - Owner's note on a slipped fill says how its price was vouched for (born after / unchanged / fetched).
+  Gate: weekly 6991/0, run.sh 316/0 x2, masters 92/0 x2, timing 26/0 x2, guard 65/0 x2, screens 33/0, site 336/0.
+  Not provable off the live feed: the broker's exchange stamps in every segment, the health test's behaviour at
+  the opening. Crypto and Forex are not covered (no exchange stamps).

@@ -5031,3 +5031,14 @@ screens 33/0, site 336/0.
   Not provable off the live feed: the broker's exchange stamps in every segment, the health test's behaviour at
   the opening. Crypto and Forex are not covered (no exchange stamps).
 - 5 Dec 17:55 IST: owner said 'Yes'. Released branch causal (fill only on a price born after the order; stream health; markout record).
+- 5 Dec evening, owner: "Want the checks to all test this during market hours never be able to frontrun".
+  Branch `redteam`, BUILT AND TESTED: app/selfattack.py, the live self-attack (dry run). On the live feed, in
+  market hours, the site plays two front-runners against itself — "stock jumped" (0.15% in 2 s -> trade its
+  future) and "trade through the book" (last trade 0.03% outside our book) — with no account, order or coin:
+  the fill is worked out through the real rules (1.5 s wait, price_after, thin_futures_check, fair_unknown,
+  fair_fill, slip), the price is read 5 / 30 / 60 s later, and the attacker "closes" after 60 s at the book
+  with slippage and commission. Owner only: GET /api/admin/self-attack (?day=YYYY-MM-DD). A line per attacker
+  in the 15:50 daily watch on every trading day; "A GAP IS OPEN" when an attacker made money over >= 30
+  attempts or was ahead like a front-runner (>= 0.05% and >= 65% after 30 s). Changes nothing for any user.
+  Gate: weekly 7002/0, run.sh 316/0 x2, masters 92/0 x2, timing 26/0 x2, guard 67/0 x2, screens 33/0, site 336/0.
+  Release: after 23:50 IST (not urgent; markets shut until Monday). Not covered: crypto and forex.

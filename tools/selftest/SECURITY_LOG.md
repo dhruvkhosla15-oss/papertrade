@@ -5030,3 +5030,4 @@ screens 33/0, site 336/0.
   Gate: weekly 6991/0, run.sh 316/0 x2, masters 92/0 x2, timing 26/0 x2, guard 65/0 x2, screens 33/0, site 336/0.
   Not provable off the live feed: the broker's exchange stamps in every segment, the health test's behaviour at
   the opening. Crypto and Forex are not covered (no exchange stamps).
+- 5 Dec 17:55 IST: owner said 'Yes'. Released branch causal (fill only on a price born after the order; stream health; markout record).

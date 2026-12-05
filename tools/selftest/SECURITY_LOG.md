@@ -4988,3 +4988,19 @@ confirm first.
   (20 new fair-price and slippage checks), screens 33/0, site 333/0.
 - 4 Dec 14:05 IST, owner: 'Yes match zerodha' — from 7 Dec 2026 intraday NSE / BSE F&O positions are squared off at 3:26 pm (every contract, also an index contract expiring that day; before: 3:35 pm, 3:20 pm for the expiring index contract). No new intraday order from 3:26 pm. Order sheet says 3:26 pm. Other segments and days before 7 Dec unchanged. Weekly sim 6962/0. Branch sq326; to be released after 11:50 pm tonight once the gate has passed.
 - 4 Dec ~14:40 IST: owner: 'you can release before 11:52, just make sure no issues in rerun'. Gate: run.sh 348/0 x2, masters 92/0 x2, timing 19/0 x2, guard 54/0 x2, weekly 6962/0, screens 33/0, site 333/0 (rerun after removing the provider's name from a page comment and updating the ticket test). Released sq326.
+
+## 5 Dec 2026 — the audit's held fixes released on the owner's word ("you can make the fix")
+- security-fix/2026-12-05, all three: a triggered stop on a stock future takes the fair-price step; a resting
+  order that would open a position is not filled on a price that arrived late; a stock future whose usual gap
+  is not known yet takes no new position for up to 30 s ("No live price yet for this contract — try again in a
+  few seconds"; exits never held).
+- security-fix/2026-12-04, one of two: with the holding time on, no new intraday position in the last 60 s
+  before the square-off time (test adapted to the 3:26 pm square-off).
+- NOT released: the 'Price feed down' bar for a silent crypto / forex feed (f1c5ade) — its own note says the bar
+  would show every night in the forex pause and all day on a forex holiday; the owner does not want the
+  platform to look faulty. Told to the owner.
+- Owner on the circuit question: "if its circuit then it should be strict" — the fair price stays as it is
+  (no cap) when a stock stands at its circuit.
+- The delay figures of a price (lag, xts, src) are no longer sent to browsers (ticks, snapshot, /api/instrument).
+Gate: weekly 6980/0, run.sh 316/0 x2 (weekend count), masters 92/0 x2, timing 19/0 x2, guard 55/0 x2,
+screens 33/0, site 336/0.

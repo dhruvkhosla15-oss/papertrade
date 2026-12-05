@@ -161,6 +161,12 @@ class PriceFeed:
         p = self.prices.get(token)
         return p["ltp"] if p else None
 
+    stamps_exchange_time = False   # True where prices carry the exchange's own timestamp ("xts"): the broker feed
+
+    def healthy(self, max_lag: float = 3.0) -> bool:
+        """Is the stream as a whole on time? Feeds that cannot say are taken as healthy."""
+        return True
+
     has_expiry_average = False     # True where expiry_average() below can be answered (the broker feed)
 
     def expiry_average(self, token: int, day):

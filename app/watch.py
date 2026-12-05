@@ -220,6 +220,14 @@ async def loop(feed, engine=None):
                         db.close()
                     res = await asyncio.get_event_loop().run_in_executor(None, review, feed)
                     txt = message(res)
+                    try:
+                        from . import markout as _mo
+                        _ml = await asyncio.get_event_loop().run_in_executor(None, _mo.flag_lines)
+                        if _ml:
+                            txt = (txt + "\n\n" if txt else "limeFX trading watch — last 24 hours\n\n") + \
+                                "Price straight after their fills:\n" + "\n".join(_ml)
+                    except Exception:
+                        log.exception("markout lines")
                     if txt:
                         await asyncio.get_event_loop().run_in_executor(None, _telegram, txt)
                     log.info("trading watch: %d accounts, %d flagged", len(res["accounts"]), len(res["flagged"]))

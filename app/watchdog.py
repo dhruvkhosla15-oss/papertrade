@@ -34,6 +34,7 @@ JOBS = {
     "marginwatch": ("Shadow Book peak-margin record", 900),
     "tradingwatch": ("Daily trading watch (quick wins, late-price fills)", 900),
     "fairprice":   ("Fair price of stock futures", 120),
+    "markouts":    ("Markout record (price after each fill)", 120),
 }
 _beats: dict = {}
 ERRORS_MAX = 20000

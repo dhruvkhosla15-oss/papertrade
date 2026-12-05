@@ -401,9 +401,43 @@ class KiteFeed(PriceFeed):
             t["volume_traded"] = q["volume"]
         if q.get("oi") is not None:
             t["oi"] = q["oi"]
+        xt = q.get("timestamp")                      # the exchange's own clock on this quote
+        if isinstance(xt, datetime):
+            if xt.tzinfo is None:
+                from datetime import timezone
+                xt = xt.replace(tzinfo=timezone(timedelta(hours=5, minutes=30)))
+            t["exchange_timestamp"] = xt
         d = self._parse_ticks([t])[0]
         d["src"] = "fetched"
         return d
+
+    stamps_exchange_time = True      # streamed and fetched prices carry the exchange's own timestamp ("xts")
+
+    def healthy(self, max_lag: float = 3.0) -> bool:
+        """True while the stream as a whole is on time (5 Dec 2026): something reached us in the last 5 seconds,
+        nothing waited more than a second inside this server in the last 10, and the prices of the last 10
+        seconds were typically no more than max_lag behind the exchange's own clock. Asked when a contract has
+        sent nothing new since an order arrived: with a healthy stream that means its market has not changed;
+        with an unhealthy one it means we do not know, and the order is refused."""
+        now = time.time()
+        rec = KiteFeed._lag_recent
+        if not rec:
+            return False
+        waits, lags, newest = 0.0, [], None
+        for r in reversed(rec):
+            if now - r[0] > 10:
+                break
+            newest = r[0] if newest is None else newest
+            waits = max(waits, r[1])
+            if r[2] is not None and r[2] < 3600:
+                lags.append(r[2])
+        if newest is None or now - newest > 5 or waits > 1.0:
+            return False
+        if max_lag > 0 and lags:
+            lags.sort()
+            if lags[len(lags) // 2] > max_lag:
+                return False
+        return True
 
     # ---- hand-over of streamed prices (4 Dec 2026) ----------------------------------------------------------
     # A trader was still buying at prices 7 to 10 seconds behind the exchange in fast markets. A price used to be

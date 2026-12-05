@@ -128,6 +128,59 @@ ok("...and with that rule set to 0 by the owner the late price is used as before
 settings(own, max_exchange_lag_sec=3)
 time.sleep(1.5)
 
+# ---- a fill only on a price born after the order (5 Dec 2026) ----
+H = lambda **kw: own.post("/api/admin/test/stale", params={"token": T, **kw})
+H(resume=1); time.sleep(1.5)
+H(stamps=1); time.sleep(1.2)
+h0 = held()
+r, dt = order(u)
+ok("causal fill: with the exchange's stamps on, an ordinary order is filled on a price born after it, in about the usual wait",
+   r.status_code == 200 and r.json()["order"]["status"] == "FILLED" and held() == h0 + 1 and 1.4 <= dt < 3.2, f"{r.status_code} {dt:.2f}s {r.text[:160]}")
+time.sleep(1.1); H(no_quote=True); time.sleep(0.3)             # this contract sends nothing new; the stream as a whole is on time
+r, dt = order(u, side="SELL")
+ok("causal fill: a contract that sends nothing new after the order is filled on its standing price once the stream has been on time for the whole wait (about 4 s)",
+   r.status_code == 200 and held() == h0 and dt >= 3.9, f"{r.status_code} {dt:.2f}s {r.text[:160]}")
+time.sleep(1.1); H(unhealthy=1)
+r, dt = order(u)
+ok("causal fill: the same contract with the stream behind: nobody can say what its price is, the order is refused as not available, nothing is filled",
+   r.status_code == 400 and "not available for trading at the moment" in r.text and held() == h0, f"{r.status_code} {r.text[:200]}")
+time.sleep(1.1); H(unhealthy=0); r, _ = order(u); time.sleep(1.1); H(unhealthy=1)
+pos = [p for p in u.get("/api/positions").json() if p["token"] == T]
+r = u.post(f"/api/positions/{pos[0]['id']}/close")
+ok("causal fill: an Exit is refused the same way while the stream is behind (no exit on a price nobody can vouch for)",
+   r.status_code == 400 and "not available for trading at the moment" in r.text and held() == h0 + 1, f"{r.status_code} {r.text[:200]}")
+time.sleep(1.1)
+lim_px = round(pos[0]["ltp"] * 1.01 / 0.05) * 0.05
+r = u.post("/api/orders", json={"token": T, "side": "BUY", "lots": 1, "order_type": "LIMIT", "limit_price": lim_px})
+ok("causal fill: a limit order cannot be placed either while the contract's price cannot be vouched for",
+   r.status_code == 400 and "not available for trading at the moment" in r.text and held() == h0 + 1, f"{r.status_code} {r.text[:200]}")
+H(unhealthy=0); H(resume=1); time.sleep(1.5)
+f0 = H(late=8).json()["fetched"]; time.sleep(1.5)            # this contract's own stream is 8 s behind; the rest is on time
+r = u.post("/api/orders", json={"token": T, "side": "BUY", "lots": 1, "order_type": "LIMIT", "limit_price": lim_px}); wid = r.json().get("order", {}).get("id")
+f1 = H(late=8).json()["fetched"]
+time.sleep(3.0)
+ow = next((o for o in u.get("/api/orders").json() if o["id"] == wid), {})
+ok("causal fill: a limit order placed through the market while its contract's prices arrive 8 s old is accepted on a fresh quote but NOT filled by those old prices: it waits",
+   r.status_code == 200 and f1 == f0 + 1 and ow.get("status") == "OPEN" and held() == h0 + 1, f"{r.status_code} fetched {f0}->{f1} {json.dumps(ow)[:160]}")
+H(late=0); time.sleep(3.0)
+ow = next((o for o in u.get("/api/orders").json() if o["id"] == wid), {})
+ok("causal fill: ... and is filled by the first price born after it once the contract is on time again", ow.get("status") == "FILLED" and held() == h0 + 2, json.dumps(ow)[:200])
+f0 = H(late=8).json()["fetched"]; time.sleep(1.5)
+r, _ = order(u, side="SELL")
+f1 = H(late=0).json()["fetched"]
+ok("causal fill: a market order in a contract whose own stream is 8 s behind: a fresh quote stamped after the order is fetched and used",
+   r.status_code == 200 and f1 == f0 + 1 and held() == h0 + 1, f"{r.status_code} fetched {f0}->{f1} {r.text[:160]}")
+settings(own, causal_wait_sec=0)
+time.sleep(1.1); H(no_quote=True, stop=True); H(unhealthy=1); time.sleep(4.5)
+r, _ = order(u, side="SELL")
+ok("causal fill: set to 0 by the owner the rule is off and the earlier fresh-price rule alone decides ('few seconds old')",
+   r.status_code == 400 and "few seconds old" in r.text, f"{r.status_code} {r.text[:200]}")
+settings(own, causal_wait_sec=2.5)
+H(unhealthy=0); H(stamps=0); H(resume=1); time.sleep(1.5)
+r, _ = order(u, side="SELL")
+ok("causal fill: tidy-up, the test position is closed", r.status_code == 200 and held() == h0, f"{r.status_code} {held()} {h0}")
+time.sleep(1.5)
+
 # ---- thin futures: new positions only ----
 settings(own, fut_max_spread_pct=0.0001)
 time.sleep(1.1)

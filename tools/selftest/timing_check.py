@@ -130,5 +130,35 @@ f.loop.calls[1]()
 rep = f.lag_report()
 ok("the owner's delay report counts them: the wait inside the server and the delay against the exchange",
    rep["last_minute"]["prices"] == 3 and rep["last_minute"]["wait_max"] >= 1.0 and rep["last_minute"]["lag_p99"] >= 8.5 and rep["latest"][-1]["lag_max"] >= 8.5, str(rep["last_minute"]))
+# ---- is the stream on time? (5 Dec 2026: an order is refused when nobody can vouch for the price) ----
+from collections import deque as _dq
+KiteFeed._lag_recent = _dq(maxlen=6000)
+ok("stream health: nothing received yet -> not healthy", f.healthy(3.0) is False)
+_n = _time.time()
+for i in range(50):
+    KiteFeed._lag_recent.append((_n - 8 + i * 0.16, 0.01, 0.9))
+ok("stream health: prices arriving every moment, about 1 s behind the exchange, no waiting inside the server -> healthy", f.healthy(3.0) is True)
+KiteFeed._lag_recent.append((_n, 0.01, 0.9)); KiteFeed._lag_recent.append((_n, 1.4, 0.9))
+ok("stream health: one price waited 1.4 s inside the server in the last 10 s -> not healthy", f.healthy(3.0) is False)
+KiteFeed._lag_recent = _dq(maxlen=6000)
+for i in range(50):
+    KiteFeed._lag_recent.append((_n - 8 + i * 0.16, 0.01, 7.5 if i % 3 else 0.8))
+ok("stream health: most prices 7.5 s behind the exchange -> not healthy", f.healthy(3.0) is False)
+KiteFeed._lag_recent = _dq(maxlen=6000)
+for i in range(50):
+    KiteFeed._lag_recent.append((_n - 30 + i * 0.16, 0.01, 0.9))
+ok("stream health: nothing has arrived for more than 5 s -> not healthy", f.healthy(3.0) is False)
+KiteFeed._lag_recent = _dq(maxlen=6000)
+for i in range(50):
+    KiteFeed._lag_recent.append((_n - 8 + i * 0.16, 0.01, 4000.0 if i % 2 else 1.0))      # first snapshots of quiet contracts carry old stamps
+ok("stream health: the old stamps of contracts just opened (hours old) do not count as delay -> healthy", f.healthy(3.0) is True)
+# a fetched quote carries the exchange's own stamp, in India time
+_ist_now = _dt.utcnow() + timedelta(hours=5, minutes=30)
+f.kite = types.SimpleNamespace(quote=lambda keys: {keys[0]: {"last_price": 100.0, "timestamp": _ist_now, "last_trade_time": _ist_now - timedelta(seconds=20),
+                                                             "ohlc": {"close": 99.0}, "depth": {"buy": [{"price": 99.9, "quantity": 5, "orders": 1}], "sell": [{"price": 100.1, "quantity": 5, "orders": 1}]}}})
+KiteFeed._rq_last = 0.0
+_q = f.refresh_quote(1)
+ok("a fetched quote carries the exchange's own time stamp (read as India time), so it can be told whether it was born after an order",
+   _q and abs(_q[0].get("xts", 0) - _time.time()) < 3 and _q[0].get("src") == "fetched", str(_q)[:200])
 print(f"\nTIMING {sum(res)} passed, {len(res) - sum(res)} failed")
 sys.exit(0 if all(res) else 1)

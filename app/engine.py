@@ -66,6 +66,7 @@ class Engine:
         feed.on_tick(self._on_tick)
         self._pending_tokens = set()
         self._pending_scheduled = set()   # tokens with a pending-order pass already queued
+        self._causal_kick = set()         # tokens whose waiting orders are looked at again in a second (price_after)
         # shadow book: paper fills consume depth until the live book changes
         # token -> {"sig": depth signature, "bids": {price: consumed_qty}, "asks": {price: consumed_qty}}
         self._consumed = {}
@@ -377,7 +378,10 @@ class Engine:
              "fair_gap_pct": ("PT_FAIR_GAP_PCT", 0.05, 0.0, 5.0),
              # stock futures only (5 Dec 2026): a new position needs a gap this narrow and a trade this recent. 0 = off.
              "stock_fut_max_spread_pct": ("PT_STOCK_FUT_MAX_SPREAD_PCT", 0.05, 0.0, 5.0),
-             "stock_fut_max_trade_age_sec": ("PT_STOCK_FUT_MAX_TRADE_AGE_SEC", 30.0, 0.0, 3600.0)}   # a future is filled at its fair price when the book is this far behind its underlying
+             "stock_fut_max_trade_age_sec": ("PT_STOCK_FUT_MAX_TRADE_AGE_SEC", 30.0, 0.0, 3600.0),
+             # 5 Dec 2026, see price_after(): how long an order waits, after its ordinary wait, for a price the
+             # exchange stamped after the order arrived. 0 = the rule is off.
+             "causal_wait_sec": ("PT_CAUSAL_WAIT_SEC", 2.5, 0.0, 30.0)}   # a future is filled at its fair price when the book is this far behind its underlying
 
     def hold_left(self, db: Session, user, token: int, cur: int):
         """Minimum holding time (owner's decision, 2 Dec 2026): a position may be reduced or closed by its user only
@@ -550,6 +554,32 @@ class Engine:
                 self.fair_sample()
             except Exception:
                 log.exception("fair price sample")
+
+    # ---- a fill only on a price born after the order (owner's decision, 5 Dec 2026) -------------------------
+    # "Build it so that nobody can cheat us when we are behind the price feed; I would rather reject a scrip that
+    # is behind." Every rule before this judged a price by its AGE. But whoever watches a faster screen acts on
+    # what the exchange did BEFORE he pressed; a price that is merely 'recent' can still be from before that.
+    # So an order (and a waiting order) is filled only on a price the exchange itself stamped at or after the
+    # moment the order reached us: whatever he saw is then already in the price he gets. If the contract sends
+    # nothing new for causal_wait_sec, that means its market has not changed — but only if the stream as a whole
+    # is proven on time over that wait (feed.healthy); then the standing price is the current one and is used.
+    # If the stream is behind, nobody can say what the price is, and the order is refused: "not available for
+    # trading at the moment". Feeds without exchange stamps (simulated prices, crypto, forex) are not covered.
+    def price_after(self, tick, t0: float, max_late: float, waited: float = 0.0, wait_s: float = 0.0):
+        """(ok, reason). ok: this price may fill an order that arrived at epoch t0."""
+        if not getattr(self.feed, "stamps_exchange_time", False) or wait_s <= 0:
+            return True, ""
+        tick = tick or {}
+        late = max_late > 0 and (tick.get("lag") or 0) > max_late
+        if tick.get("xts") and tick["xts"] >= t0 and not late:
+            return True, "after"
+        if waited >= wait_s and not late and self.feed.healthy(max_late or 3.0):
+            return True, "unchanged"
+        return False, ""
+
+    @staticmethod
+    def _epoch(dt) -> float:
+        return (dt - datetime(1970, 1, 1)).total_seconds() if dt is not None else 0.0
 
     def _fair_late(self, tick, mx: float = None) -> bool:
         """True for a price that reached us more than max_exchange_lag_sec behind the exchange (found 5 Dec 2026).
@@ -1436,6 +1466,12 @@ class Engine:
         mx = self.guard_settings(db)["max_exchange_lag_sec"]
         return mx > 0 and ((tick or {}).get("lag") or 0) > mx
 
+    def _kick_pending(self, token: int):
+        self._causal_kick.discard(token)
+        ltp = self.feed.ltp(token)
+        if ltp is not None:
+            self._on_tick({"token": token, "ltp": ltp})
+
     # ---- tick handling: pending orders ------------------------------------------
     def _on_tick(self, tick: dict):
         tok = tick["token"]
@@ -1473,6 +1509,24 @@ class Engine:
                         o.status = "CANCELLED"; o.margin_blocked = 0.0; o.reason = "Cancelled — order had no valid price"
                         db.commit()
                         continue
+                    if ins is not None and ins.exchange in self.THIN_EXCHANGES and getattr(self.feed, "stamps_exchange_time", False):
+                        # 5 Dec 2026 (price_after above): a waiting order — entry or exit — is filled only by a price
+                        # the exchange stamped after the order was placed, or by the standing price once the stream
+                        # has been proven on time for causal_wait_sec after it. A target or a limit placed against a
+                        # price the market had already left is not filled on that price.
+                        from .probe import is_probe as _isp0
+                        if not _isp0(getattr(db.get(User, o.user_id), "username", "") or ""):
+                            _g0 = self.guard_settings(db)
+                            _t0 = self._epoch(o.created_at)
+                            if not self.price_after(tick, _t0, _g0["max_exchange_lag_sec"], time.time() - _t0 - _g0["order_delay_sec"], _g0["causal_wait_sec"])[0]:
+                                # look again once the wait is over, also if the contract sends nothing in between
+                                if token not in self._causal_kick:
+                                    self._causal_kick.add(token)
+                                    try:
+                                        asyncio.get_event_loop().call_later(1.0, self._kick_pending, token)
+                                    except RuntimeError:
+                                        self._causal_kick.discard(token)
+                                continue
                     if late and self._opens(db, o):
                         # The exchange-lag rule of 4 Dec 2026 was asked only when an order was sent. A limit order placed
                         # through the market rests for an instant and is filled by the next streamed price, and so is a

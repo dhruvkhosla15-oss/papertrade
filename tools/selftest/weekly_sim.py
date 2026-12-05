@@ -2862,6 +2862,45 @@ ok("fair price: a contract whose stock sends no price is traded on its book agai
 ok("fair price: index futures, and the rule switched off, never wait", not engine.fair_unknown(db, users["fair"], feed.instruments[FIX]))
 feed._refcount.pop(FF2, None); engine.fair_sample()
 
+# ==== 5 Dec 2026: markouts — where the price stood 5 / 30 / 60 s after each fill, per user =====================================
+from app import markout as MO
+_md = day(W40, 4, 12); at(_md); px(nifty=26300); feed.set(F_NIFTY, 26300.0)
+mk_user("mo1", 9_000_000); mk_user("mo2", 9_000_000)
+MO.step(engine, now=datetime.utcnow())                                   # first start: the history is not walked
+_m0 = db.query(MO.Markout).count()
+trade("mo1", F_NIFTY, "BUY", 1)
+_mt = db.query(Trade).filter_by(user_id=users["mo1"].id).order_by(Trade.id.desc()).first()
+MO.step(engine, now=_mt.created_at + timedelta(seconds=1)); db.expire_all()
+_mr = db.query(MO.Markout).filter_by(trade_id=_mt.id).first()
+ok("markouts: a user's fill is taken into the record with its price, and nothing is written before its time",
+   _mr is not None and _mr.price == _mt.price and _mr.p5 is None and not _mr.done and db.query(MO.Markout).count() >= _m0 + 1, str(_mr and (_mr.price, _mr.p5)))
+feed.set(F_NIFTY, 26326.3); MO.step(engine, now=_mt.created_at + timedelta(seconds=6))
+feed.set(F_NIFTY, 26352.6); MO.step(engine, now=_mt.created_at + timedelta(seconds=31))
+feed.set(F_NIFTY, 26379.0); MO.step(engine, now=_mt.created_at + timedelta(seconds=61))
+MO.step(engine, now=_mt.created_at + timedelta(seconds=80)); db.expire_all()
+_mr = db.query(MO.Markout).filter_by(trade_id=_mt.id).first()
+ok("markouts: the contract's price 5, 30 and 60 seconds after the fill is written next to it, then the row is closed",
+   near(_mr.p5, 26326.3, 1.0) and near(_mr.p30, 26352.6, 1.0) and near(_mr.p60, 26379.0, 1.0) and _mr.done, f"{_mr.p5} {_mr.p30} {_mr.p60} {_mr.done}")
+feed.set(F_NIFTY, 26300.0)
+trade("mo1", F_NIFTY, "SELL", 1)
+# 24 more fills of mo1, each ahead 30 s later (a buy followed by a rise); 24 of mo2, ahead as often as behind
+_base = _mt.created_at
+for i in range(24):
+    db.add(MO.Markout(trade_id=900000 + i, user_id=users["mo1"].id, token=F_NIFTY, symbol="NIFTYFUT", exchange="NFO", side="BUY", qty=75,
+                      price=26300.0, at=_base, p5=26310.0, p30=26326.3 if i % 6 else 26290.0, p60=26330.0, done=True))
+    db.add(MO.Markout(trade_id=910000 + i, user_id=users["mo2"].id, token=F_NIFTY, symbol="NIFTYFUT", exchange="NFO", side="SELL" if i % 2 else "BUY", qty=75,
+                      price=26300.0, at=_base, p5=26301.0, p30=26305.0, p60=26303.0, done=True))
+db.commit()
+_rep = MO.report(hours=1, now=_base + timedelta(minutes=5))
+_r1 = next(r for r in _rep["users"] if r["username"] == "mo1"); _r2 = next(r for r in _rep["users"] if r["username"] == "mo2")
+ok("markouts: a user whose fills are ahead 30 s later in 21 of 25 cases, by 0.08% on average, is flagged",
+   _r1["flag"] and _r1["measured_30s"] == 25 and _r1["ahead_after_30s"] == 21 and 0.07 < _r1["avg_30s_pct"] < 0.1 and _r1["coins_after_30s"] > 0, str(_r1))
+ok("markouts: a user who is ahead after half his fills and behind after the other half is not flagged (average 0)",
+   not _r2["flag"] and _r2["ahead_after_30s"] == 12 and abs(_r2["avg_30s_pct"]) < 0.001, str(_r2))
+ok("markouts: the daily watch names only the first one", [r["username"] for r in _rep["flagged"]] == ["mo1"], str(_rep["flagged"])[:200])
+db.query(MO.Markout).filter(MO.Markout.trade_id >= 900000).delete(); db.commit()
+# ==== end of the markout block ==============================================================================================
+
 if __name__ == "__main__":
     print(f"\nWEEKLY SIMULATION: {checks['pass']} passed, {checks['fail']} failed")
     sys.exit(1 if checks["fail"] else 0)

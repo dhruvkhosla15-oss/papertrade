@@ -40,6 +40,7 @@ logging.getLogger("httpx").setLevel(logging.WARNING)   # its INFO lines print fu
 app = FastAPI(title="LimeFX", docs_url=None, redoc_url=None, openapi_url=None)
 from . import probe as _probe
 from . import watch as _watch
+from . import markout as _markout
 from . import weekly as _weekly
 from . import access as _access
 from . import watchdog as _wd
@@ -529,6 +530,7 @@ async def startup():
     asyncio.create_task(engine.liquidation_loop())
     asyncio.create_task(backup_loop())
     asyncio.create_task(_probe.loop(app, engine, feed))
+    asyncio.create_task(_markout.loop(engine))          # price after each fill, per user (owner's decision, 5 Dec 2026)
     asyncio.create_task(engine.fair_loop())             # fair price of futures (owner's decision, 4 Dec 2026)
     asyncio.create_task(_watch.loop(feed, engine))       # daily trading watch (owner's decision, 2 Dec 2026)
     asyncio.create_task(daystart_loop())
@@ -1281,12 +1283,16 @@ _fresh_pool = _ThreadPool(max_workers=16, thread_name_prefix="fresh-price")
 _chart_pool = _ThreadPool(max_workers=8, thread_name_prefix="chart")
 
 
+NOT_AVAILABLE = "This contract is not available for trading at the moment. Please try again shortly"
+
+
 async def _order_guard(db, user: User, token: int):
     g = engine.guard_settings(db)
     gap_s, delay_s, fresh_s = g["order_gap_sec"], g["order_delay_sec"], g["fresh_price_sec"]
     db.rollback()
     test_acct = _probe.is_probe(user.username)
     now = time.time()
+    t0 = now                      # the moment the order reached us (engine.price_after)
     if not test_acct and gap_s > 0:
         last = _last_order_at.get(user.id, 0.0)
         if now - last < gap_s:
@@ -1300,9 +1306,33 @@ async def _order_guard(db, user: User, token: int):
     ins = feed.instruments.get(token)
     if fresh_s <= 0 or ins is None or ins.exchange not in engine.THIN_EXCHANGES or not engine.market_open(ins.exchange):
         return
+    max_late = g["max_exchange_lag_sec"]
+    wait_s = g["causal_wait_sec"]
+    if wait_s > 0 and not test_acct and getattr(feed, "stamps_exchange_time", False) and feed.prices.get(token):
+        # 5 Dec 2026: fill only on a price the exchange stamped after this order arrived (engine.price_after).
+        began = time.time()
+        while True:
+            ok_, _why = engine.price_after(feed.prices.get(token), t0, max_late, time.time() - began, wait_s)
+            if ok_:
+                return
+            if time.time() - began >= wait_s:
+                break
+            await asyncio.sleep(0.05)
+        # Nothing born after the order, and the stream is behind or this contract's price came late: one fresh
+        # quote from the broker, taken only if the exchange stamped it around or after the order. Otherwise nobody
+        # can say what this contract's price is right now: refused (the owner's words: rather reject).
+        try:
+            got = await asyncio.get_event_loop().run_in_executor(_fresh_pool, feed.refresh_quote, token)
+        except Exception:
+            log.exception("fresh price fetch failed")
+            got = None
+        if got and any((d.get("xts") or 0) >= t0 - 1.0 for d in got):
+            for d in got:
+                feed._publish(d)
+            return
+        raise HTTPException(400, NOT_AVAILABLE)
     age = feed.tick_age(token)
     late = (feed.prices.get(token) or {}).get("lag") or 0     # seconds this price was behind the exchange when it reached us
-    max_late = g["max_exchange_lag_sec"]
     if age is None or (age <= fresh_s and (max_late <= 0 or late <= max_late)):
         return          # no price at all yet: the order waits for its first one below
     try:
@@ -2674,6 +2704,14 @@ def admin_probe(admin: User = Depends(current_admin), db: Session = Depends(get_
     return {"last": last, "history": hist, "runs_at": _probe.RUN_AT, "telegram": _tg_ready()}
 
 
+@app.get("/api/admin/markouts")
+async def admin_markouts(hours: float = 24.0, admin: User = Depends(current_admin)):
+    """Owner's view (5 Dec 2026): per user, where the price stood 5 / 30 / 60 seconds after his fills. Somebody who
+    trades on prices that are behind is ahead straight after nearly every fill. Read-only."""
+    hours = max(1.0, min(hours, 24.0 * 14))
+    return await asyncio.get_event_loop().run_in_executor(None, lambda: _markout.report(hours))
+
+
 @app.get("/api/admin/feed-lag")
 def admin_feed_lag(admin: User = Depends(current_admin)):
     """Owner's view of how late the streamed NSE / BSE / MCX / Currency prices are (4 Dec 2026). Read-only."""
@@ -2712,11 +2750,21 @@ async def admin_watch(hours: float = 24.0, admin: User = Depends(current_admin))
 
 
 @app.post("/api/admin/test/stale")
-def admin_test_stale(token: int, no_quote: bool = False, late: float = -1, stop: bool = True, admin: User = Depends(current_admin)):
+def admin_test_stale(token: int, no_quote: bool = False, late: float = -1, stop: bool = True, stamps: int = -1, unhealthy: int = -1,
+                     resume: int = 0, admin: User = Depends(current_admin)):
     """Simulated prices only (the private test copy): stop one contract's stream, as a thin contract's quote
     falls behind on the live feed, to test the order guard. Refused on the live site."""
     if not isinstance(feed, MockFeed):
         raise HTTPException(404, "Not Found")
+    if resume:
+        feed.stale.discard(token); feed.no_quote.discard(token)      # the contract's stream runs again
+        return {"ok": True}
+    if stamps >= 0:
+        feed.stamps_exchange_time = bool(stamps)        # prices carry the exchange's timestamp, as the broker's do
+    if unhealthy >= 0:
+        feed.unhealthy = bool(unhealthy)                # the stream as a whole is behind
+    if stamps >= 0 or unhealthy >= 0:
+        return {"ok": True}
     if late >= 0:
         # the stream goes on, but every price arrives `late` seconds behind the exchange (0 = on time again)
         if late > 0:
@@ -3459,7 +3507,8 @@ _SETTING_NAMES = {"commission_pct": "futures commission %", "commission_pct_mcx"
                   "max_exchange_lag_sec": "price may arrive this late from the exchange (seconds)",
                   "stock_fut_slippage_pct": "stock futures: market order slippage %", "fair_gap_pct": "futures: fair-price fill when the book is behind by %",
                   "stock_fut_max_spread_pct": "stock futures, new position: max buy/sell gap %",
-                  "stock_fut_max_trade_age_sec": "stock futures, new position: last trade within (seconds)"}
+                  "stock_fut_max_trade_age_sec": "stock futures, new position: last trade within (seconds)",
+                  "causal_wait_sec": "wait for a price born after the order (seconds)"}
 
 
 def _settings_flat(admin, db) -> dict:
@@ -3498,6 +3547,7 @@ class SettingsIn(BaseModel):
     fair_gap_pct: Optional[float] = None
     stock_fut_max_spread_pct: Optional[float] = None
     stock_fut_max_trade_age_sec: Optional[float] = None
+    causal_wait_sec: Optional[float] = None
 
 
 @app.post("/api/admin/settings")

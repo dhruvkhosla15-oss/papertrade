@@ -1034,7 +1034,8 @@ class Engine:
         if _opening and order_type != "SL":      # a stop-loss entry fills later, on a price of its own
             self.thin_futures_check(db, ins)
         if _opening and order_type == "MARKET" and not forced and self.fair_unknown(db, user, ins):
-            raise EngineError("No live price yet for this contract — try again in a few seconds")
+            # wording: the owner's, 5 Dec 2026 (it must not read as a fault of the platform)
+            raise EngineError("Loading the latest price for this contract. Please try again in a few seconds")
         cry = getattr(self.feed, "crypto", None)
         # A feed that is connected but has gone silent is as good as down: its prices stand still while
         # the real market moves (see quiet() in the feeds).

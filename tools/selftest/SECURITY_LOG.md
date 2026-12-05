@@ -5004,3 +5004,4 @@ confirm first.
 - The delay figures of a price (lag, xts, src) are no longer sent to browsers (ticks, snapshot, /api/instrument).
 Gate: weekly 6980/0, run.sh 316/0 x2 (weekend count), masters 92/0 x2, timing 19/0 x2, guard 55/0 x2,
 screens 33/0, site 336/0.
+- 5 Dec ~11:35 IST: owner 'yes do it' — the refusal while a stock future's fair price is not known yet now reads 'Loading the latest price for this contract. Please try again in a few seconds'. Weekly 6980/0, run.sh 315/0 and 316/0, masters 92/0 x2, guard 55/0 x2, timing 19/0 x2 (text only; screens and browser checks not rerun). Released.

@@ -66,6 +66,7 @@ class Engine:
         feed.on_tick(self._on_tick)
         self._pending_tokens = set()
         self._pending_scheduled = set()   # tokens with a pending-order pass already queued
+        self.causal_why = {}              # (user id, token) -> (time, how the order's price was vouched for), for the owner's note
         self._causal_kick = set()         # tokens whose waiting orders are looked at again in a second (price_after)
         # shadow book: paper fills consume depth until the live book changes
         # token -> {"sig": depth signature, "bids": {price: consumed_qty}, "asks": {price: consumed_qty}}
@@ -1188,6 +1189,12 @@ class Engine:
                 _tk = self.feed.prices.get(ins.token) or {}
                 if _tk.get("ts"):
                     note += f"; price {max(0.0, time.time() - _tk['ts']):.1f}s old"
+                    _cw = self.causal_why.pop((user.id, ins.token), None)
+                    if _cw and time.time() - _cw[0] < 5:
+                        note += {"after": ", born after the order", "unchanged": ", unchanged since the order with the stream on time",
+                                 "fetched": ", fetched after the order"}.get(_cw[1], "")
+                    if len(self.causal_why) > 2000:
+                        self.causal_why.clear()
                     if _tk.get("src") == "fetched":
                         note += ", fetched fresh"
                     elif _tk.get("lag") is not None:

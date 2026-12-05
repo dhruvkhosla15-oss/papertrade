@@ -1314,6 +1314,7 @@ async def _order_guard(db, user: User, token: int):
         while True:
             ok_, _why = engine.price_after(feed.prices.get(token), t0, max_late, time.time() - began, wait_s)
             if ok_:
+                engine.causal_why[(user.id, token)] = (time.time(), _why)       # for the owner's note on the fill
                 return
             if time.time() - began >= wait_s:
                 break
@@ -1329,6 +1330,7 @@ async def _order_guard(db, user: User, token: int):
         if got and any((d.get("xts") or 0) >= t0 - 1.0 for d in got):
             for d in got:
                 feed._publish(d)
+            engine.causal_why[(user.id, token)] = (time.time(), "fetched")
             return
         raise HTTPException(400, NOT_AVAILABLE)
     age = feed.tick_age(token)

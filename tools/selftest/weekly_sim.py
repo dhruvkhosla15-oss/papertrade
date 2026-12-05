@@ -2901,6 +2901,86 @@ ok("markouts: the daily watch names only the first one", [r["username"] for r in
 db.query(MO.Markout).filter(MO.Markout.trade_id >= 900000).delete(); db.commit()
 # ==== end of the markout block ==============================================================================================
 
+# ==== 5 Dec 2026: the live self-attack — the site plays the front-runner against itself, without an account or an order =======
+from app import selfattack as SA
+_sa_orders, _sa_trades = db.query(Order).count(), db.query(Trade).count()
+feed._refcount[FF] = 1; feed._refcount[FS] = 1
+
+
+def _sa_round(after=(1004.9, 1005.1), fill_book=(1001.9, 1002.1), xts=None, extra_wait=0.0):
+    """One front-run: the stock jumps 0.3% in two seconds, the future's book has not moved; where it stands later: `after`."""
+    SA.S.last.clear(); SA.S.spot.clear()
+    b = time.time() - 70
+    _spot(1000.0); feed.prices[FS]["ts"] = b; _book(FF, 1001.9, 1002.1); SA.step(engine, now=b)
+    _spot(1003.0); feed.prices[FS]["ts"] = b + 2; SA.step(engine, now=b + 2)                    # the attacker sees the jump and "orders"
+    _book(FF, *fill_book); feed.prices[FS]["ts"] = time.time()
+    if xts is not None:
+        feed.prices[FF]["xts"] = b + 2 + xts
+    SA.step(engine, now=b + 2 + 1.6)                                                            # the order's 1.5 s wait is over
+    if extra_wait:
+        SA.step(engine, now=b + 2 + 1.6 + extra_wait)
+    tf = b + 2 + 1.6 + extra_wait
+    _book(FF, *after)
+    for s_ in (5.1, 30.1, 60.1):
+        SA.step(engine, now=tf + s_)
+    _spot(1000.0); _book(FF, 1001.9, 1002.1)
+
+
+_set(db, "fair_gap_pct", "0.05"); _set(db, "market_slippage_pct", "0.02"); _set(db, "stock_fut_slippage_pct", "0.10"); db.commit()
+_spot(1000.0); _book(FF, 1001.9, 1002.1)
+for _ in range(engine.FAIR_WARM + 3):
+    engine.fair_sample()
+SA.S.__init__()
+ok("self-attack: on a day without a jump the owner is told that no attempt was made", "no attempt today" in SA.message())
+for _ in range(30):
+    _sa_round()
+_sr = SA.report(); _s1 = next((r for r in _sr["attackers"] if r["attacker"] == "stock jumped"), {})
+ok("self-attack (rules on): the stock jumps 0.3%, the attacker buys the future 30 times; each time he is filled at the fair price with the slippage, not at the old book",
+   _s1.get("attempts") == 30 and _s1.get("filled") == 30 and _s1.get("measured") == 30 and _s1.get("best_for_him") and near(_s1["best_for_him"][0]["fill"], 1003.0 * 1.0021 * 1.001, 0.05), str(_s1)[:400])
+ok("self-attack (rules on): 30 s later the price is past his fill in none of the 30; at the plain book price he would have been 0.29% ahead; closing after 60 s costs him 0.28% a trade; no gap",
+   _s1.get("ahead_after_30s") == 0 and near(_s1.get("gain_on_book_price_30s_pct") or 0, 0.289, 0.01) and near(_s1.get("result_after_costs_pct") or 0, -0.28, 0.02)
+   and _s1.get("closed_in_profit") == 0 and not _s1.get("gap_open") and not _sr["gap_open"] and "GAP" not in SA.message(), str(_s1)[:400] + SA.message())
+# the same day with the fair price and the slippage switched off: the alarm must ring
+_set(db, "fair_gap_pct", "0"); _set(db, "market_slippage_pct", "0"); _set(db, "stock_fut_slippage_pct", "0"); db.commit()
+SA.S.__init__()
+for _ in range(29):
+    _sa_round()
+ok("self-attack (rules off): after 29 winning attempts nothing is said yet (30 are needed before a result counts)", not SA.report()["gap_open"])
+_sa_round()
+_sr = SA.report(); _s2 = next((r for r in _sr["attackers"] if r["attacker"] == "stock jumped"), {})
+ok("self-attack (rules off): filled at the old book price he is ahead 30 of 30 and earns 0.22% a trade after costs: A GAP IS OPEN is sent to the owner",
+   _s2.get("ahead_after_30s") == 30 and near(_s2.get("result_after_costs_pct") or 0, 0.219, 0.01) and _s2.get("closed_in_profit") == 30 and _sr["gap_open"]
+   and "A GAP IS OPEN" in SA.message(), str(_s2)[:300] + SA.message())
+SA._save(SA.S.day); _keep = SA.report(); _dy = SA.S.day; SA.S.__init__(); SA.step(engine, now=time.time(), load=True)
+ok("self-attack: the day's count outlives a restart of the site, and an earlier day can be read back",
+   SA.report()["gap_open"] and SA.report()["attackers"][0]["attempts"] == 30 and SA.saved(_dy).get("gap_open") is True and SA.saved("2020-01-01") == {}, str(SA.report())[:200])
+# refused attempts
+_set(db, "fair_gap_pct", "0.05"); _set(db, "stock_fut_max_spread_pct", "0.05"); db.commit()
+SA.S.__init__(); _sa_round(fill_book=(1000.0, 1004.0))
+_s3 = SA.report()["attackers"][0]
+ok("self-attack: an attempt in a contract whose buying and selling price have moved apart is refused like a user's order (thin liquidity), and counted as refused",
+   _s3["attempts"] == 1 and _s3["refused"] == 1 and _s3["filled"] == 0 and _s3["refused_why"] == {"thin liquidity": 1}, str(_s3)[:300])
+_set(db, "stock_fut_max_spread_pct", "0"); _set(db, "causal_wait_sec", "2.5"); _set(db, "max_exchange_lag_sec", "3"); db.commit()
+feed.stamps_exchange_time = True; feed.healthy = lambda *a_, **k_: False      # the stream as a whole is behind
+SA.S.__init__(); _sa_round(xts=-4.0, extra_wait=3.3)
+_s4 = SA.report()["attackers"][0]
+ok("self-attack: with the price stream behind and no price born after the order, the attempt is refused (the price could not be vouched for)",
+   _s4["refused"] == 1 and _s4["refused_why"] == {"price could not be vouched for": 1}, str(_s4)[:300])
+SA.S.__init__(); _sa_round(xts=+1.0)
+_s5 = SA.report()["attackers"][0]
+ok("self-attack: on a price the exchange stamped after the order the attempt is filled, at the fair price", _s5["filled"] == 1 and _s5["refused"] == 0 and _s5["ahead_after_30s"] == 0, str(_s5)[:300])
+feed.stamps_exchange_time = False; del feed.healthy; feed.prices[FF].pop("xts", None)
+_set(db, "causal_wait_sec", "0"); _set(db, "max_exchange_lag_sec", "0"); db.commit()
+# the second attacker: the last trade printed outside our book
+SA.S.__init__(); _book(FF, 1001.9, 1002.1); feed.prices[FF]["ltp"] = 1003.0; SA.step(engine, now=time.time())
+_s6 = SA.report()["attackers"]
+ok("self-attack: a last traded price 0.09% above our selling price starts the second attacker (trade through the book), on the buying side",
+   [r["attacker"] for r in _s6] == ["trade through the book"] and _s6[0]["attempts"] == 1 and SA.S.open and SA.S.open[0]["side"] == "BUY", str(_s6)[:300])
+ok("self-attack: all of it without one order, one trade or one coin moved", db.query(Order).count() == _sa_orders and db.query(Trade).count() == _sa_trades)
+SA.S.__init__(); feed._refcount.pop(FF, None); feed._refcount.pop(FS, None); engine.fair_sample()
+_set(db, "selfattack_" + _dy, ""); db.commit()
+# ==== end of the self-attack block ==========================================================================================
+
 if __name__ == "__main__":
     print(f"\nWEEKLY SIMULATION: {checks['pass']} passed, {checks['fail']} failed")
     sys.exit(1 if checks["fail"] else 0)

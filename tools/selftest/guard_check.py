@@ -459,5 +459,11 @@ ok("two sells of the same lots, the second pressed while the first still waits: 
 settings(own, min_hold_sec=_hold0)
 w2 = own.get("/api/admin/watch")
 ok("the owner can see the trading watch any time", w2.status_code == 200 and "accounts" in w2.json(), w2.text[:200])
+sa = own.get("/api/admin/self-attack"); sa2 = u.get("/api/admin/self-attack"); sa3 = own.get("/api/admin/self-attack?day=../x")
+ok("the live self-attack: the owner reads its count; a user is refused; a made-up day is refused",
+   sa.status_code == 200 and "attackers" in sa.json() and "gap_open" in sa.json() and sa2.status_code in (401, 403) and sa3.status_code == 400,
+   f"{sa.status_code} {sa.text[:120]} | {sa2.status_code} | {sa3.status_code}")
+hl = own.get("/api/admin/health").text
+ok("the live self-attack runs on the site (its heartbeat is on the health page)", "self-attack" in hl, hl[:200])
 print(f"\nGUARD {sum(res)} passed, {len(res) - sum(res)} failed")
 sys.exit(0 if all(res) else 1)

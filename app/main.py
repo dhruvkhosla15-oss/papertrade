@@ -41,6 +41,7 @@ app = FastAPI(title="LimeFX", docs_url=None, redoc_url=None, openapi_url=None)
 from . import probe as _probe
 from . import watch as _watch
 from . import markout as _markout
+from . import selfattack as _selfattack
 from . import weekly as _weekly
 from . import access as _access
 from . import watchdog as _wd
@@ -530,6 +531,7 @@ async def startup():
     asyncio.create_task(engine.liquidation_loop())
     asyncio.create_task(backup_loop())
     asyncio.create_task(_probe.loop(app, engine, feed))
+    asyncio.create_task(_selfattack.loop(engine))       # live self-attack, dry run (owner's decision, 5 Dec 2026)
     asyncio.create_task(_markout.loop(engine))          # price after each fill, per user (owner's decision, 5 Dec 2026)
     asyncio.create_task(engine.fair_loop())             # fair price of futures (owner's decision, 4 Dec 2026)
     asyncio.create_task(_watch.loop(feed, engine))       # daily trading watch (owner's decision, 2 Dec 2026)
@@ -2704,6 +2706,19 @@ def admin_probe(admin: User = Depends(current_admin), db: Session = Depends(get_
     except Exception:
         hist = []
     return {"last": last, "history": hist, "runs_at": _probe.RUN_AT, "telegram": _tg_ready()}
+
+
+@app.get("/api/admin/self-attack")
+async def admin_self_attack(day: str = "", admin: User = Depends(current_admin)):
+    """Owner only, read-only. The live self-attack (app/selfattack.py): through market hours the site plays the
+    front-runner against itself on the real prices, without an account or an order, and counts how he would have
+    done. ?day=YYYY-MM-DD: an earlier day."""
+    if day:
+        import re as _re
+        if not _re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+            raise HTTPException(400, "day: YYYY-MM-DD")
+        return await asyncio.get_event_loop().run_in_executor(None, _selfattack.saved, day)
+    return _selfattack.report()
 
 
 @app.get("/api/admin/markouts")

@@ -228,6 +228,12 @@ async def loop(feed, engine=None):
                                 "Price straight after their fills:\n" + "\n".join(_ml)
                     except Exception:
                         log.exception("markout lines")
+                    try:
+                        from . import selfattack as _sa
+                        _sl = _sa.message()        # every trading day: how the site's own front-runner did on the real prices
+                        txt = (txt + "\n\n" if txt else "limeFX trading watch — today\n\n") + _sl
+                    except Exception:
+                        log.exception("self-attack lines")
                     if txt:
                         await asyncio.get_event_loop().run_in_executor(None, _telegram, txt)
                     log.info("trading watch: %d accounts, %d flagged", len(res["accounts"]), len(res["flagged"]))

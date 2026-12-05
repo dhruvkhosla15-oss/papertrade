@@ -35,6 +35,7 @@ JOBS = {
     "tradingwatch": ("Daily trading watch (quick wins, late-price fills)", 900),
     "fairprice":   ("Fair price of stock futures", 120),
     "markouts":    ("Markout record (price after each fill)", 120),
+    "selfattack":  ("Live self-attack (dry run on the real prices)", 120),
 }
 _beats: dict = {}
 ERRORS_MAX = 20000

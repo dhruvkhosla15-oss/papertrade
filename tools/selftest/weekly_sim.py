@@ -24,7 +24,7 @@ os.environ.update(PT_ACCESS_ALL="1", PT_DATA_DIR=TMP, PT_FEED="mock", PT_ENFORCE
                   # The thin-futures rule for new positions (2 Dec 2026) is off here: this simulation runs on a fake clock
                   # and builds thin books on purpose to test the week, the expiry and the square-off. guard_check.py tests it.
                   # Market slippage is off here too: the money checks below are written to the exact book price.
-                  PT_FUT_MAX_TRADE_AGE_SEC="0", PT_FUT_MAX_SPREAD_PCT="0", PT_MARKET_SLIPPAGE_PCT="0", PT_STOCK_FUT_SLIPPAGE_PCT="0", PT_MIN_HOLD_SEC="0")
+                  PT_FUT_MAX_TRADE_AGE_SEC="0", PT_FUT_MAX_SPREAD_PCT="0", PT_MARKET_SLIPPAGE_PCT="0", PT_STOCK_FUT_SLIPPAGE_PCT="0", PT_STOCK_FUT_MAX_SPREAD_PCT="0", PT_STOCK_FUT_MAX_TRADE_AGE_SEC="0", PT_MIN_HOLD_SEC="0")
 sys.path.insert(0, ROOT)
 
 from app import db as D                                   # noqa: E402
@@ -2709,6 +2709,37 @@ ok("fair price: the stock of 120 stock futures is found without walking the cont
    and engine._fair_underlying(feed.instruments[FF]) == FS, f"walks {_walks[0]}, none {sum(1 for v in _got.values() if v is None)}")
 for _i in range(240):
     feed.instruments.pop(_ft0 + _i, None); engine._fair_ut.pop(_ft0 + _i, None)
+# ---- 5 Dec 2026: a stock future takes a new position only while it trades like a liquid contract ----
+feed._refcount[FF] = 1
+_set(db, "stock_fut_max_spread_pct", "0.05"); _set(db, "stock_fut_max_trade_age_sec", "30"); _set(db, "fair_gap_pct", "0"); db.commit()
+_spot(1000.0); _book(FF, 1001.9, 1002.1); feed.prices[FF]["ltt"] = time.time()          # gap 0.02%, traded just now
+trade("fair", FF, "BUY", 1)
+ok("strict stock futures: a liquid stock future (gap 0.02%, traded just now) takes a new position", _fq(FF) == 1000, str(_fq(FF)))
+_book(FF, 1001.5, 1002.4); feed.prices[FF]["ltt"] = time.time()                          # gap 0.09%: as wide as the trader's usual fill
+try:
+    engine.place_order(db, users["fair"], FF, "BUY", 1); _r = "accepted"
+except Exception as e:
+    _r = str(e); db.rollback()
+ok("strict stock futures: at a gap of 0.09% a new position is refused with the thin-liquidity message, which quotes no figures",
+   _r.startswith("Thin liquidity alert: this contract is not trading actively") and "%" not in _r and _fq(FF) == 1000, _r)
+trade("fair", FF, "SELL", 1)
+ok("strict stock futures: ... but the position held can be closed", _fq(FF) == 0)
+_book(FF, 1001.9, 1002.1); feed.prices[FF]["ltt"] = time.time() - 45                     # narrow gap, but no trade for 45 s
+try:
+    engine.place_order(db, users["fair"], FF, "BUY", 1); _r = "accepted"
+except Exception as e:
+    _r = str(e); db.rollback()
+ok("strict stock futures: no trade for 45 seconds: a new position is refused the same way", _r.startswith("Thin liquidity alert") and _fq(FF) == 0, _r)
+feed.prices[FIX].update({"bid": 26340.0, "ask": 26360.0, "bids": [(26340.0, 10 ** 7, 5)], "asks": [(26360.0, 10 ** 7, 5)], "ltt": time.time() - 45})
+trade("fair", FIX, "BUY", 1); trade("fair", FIX, "SELL", 1)
+ok("strict stock futures: an index future at the same gap (0.08%) and trade age is not touched by it", _fq(FIX) == 0)
+_set(db, "stock_fut_max_spread_pct", "0"); _set(db, "stock_fut_max_trade_age_sec", "0"); db.commit()
+_book(FF, 1001.5, 1002.4)
+trade("fair", FF, "BUY", 1); trade("fair", FF, "SELL", 1)
+ok("strict stock futures: both set to 0 by the owner: stock futures follow the rule of the other futures again", _fq(FF) == 0)
+feed._refcount.pop(FF, None)
+_set(db, "fair_gap_pct", "0.05"); db.commit()
+_spot(1000.0); _book(FF, 1001.9, 1002.1)
 # ==== end of the fair-price block ===========================================================================================
 
 # ==== 5 Dec 2026: the Forex conversion rates are saved without holding up a fill ===========================================

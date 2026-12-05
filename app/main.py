@@ -3457,7 +3457,9 @@ _SETTING_NAMES = {"commission_pct": "futures commission %", "commission_pct_mcx"
                   "fut_max_trade_age_sec": "new futures: last trade within (seconds)", "market_slippage_pct": "market order slippage %",
                   "min_hold_sec": "minimum holding time (seconds)",
                   "max_exchange_lag_sec": "price may arrive this late from the exchange (seconds)",
-                  "stock_fut_slippage_pct": "stock futures: market order slippage %", "fair_gap_pct": "futures: fair-price fill when the book is behind by %"}
+                  "stock_fut_slippage_pct": "stock futures: market order slippage %", "fair_gap_pct": "futures: fair-price fill when the book is behind by %",
+                  "stock_fut_max_spread_pct": "stock futures, new position: max buy/sell gap %",
+                  "stock_fut_max_trade_age_sec": "stock futures, new position: last trade within (seconds)"}
 
 
 def _settings_flat(admin, db) -> dict:
@@ -3494,6 +3496,8 @@ class SettingsIn(BaseModel):
     max_exchange_lag_sec: Optional[float] = None
     stock_fut_slippage_pct: Optional[float] = None
     fair_gap_pct: Optional[float] = None
+    stock_fut_max_spread_pct: Optional[float] = None
+    stock_fut_max_trade_age_sec: Optional[float] = None
 
 
 @app.post("/api/admin/settings")

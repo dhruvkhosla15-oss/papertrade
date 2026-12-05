@@ -374,7 +374,10 @@ class Engine:
              "max_exchange_lag_sec": ("PT_MAX_EXCHANGE_LAG_SEC", 3.0, 0.0, 60.0),
              # owner's decisions of 4 Dec 2026 (see fair_fill and slip below). 0 = off.
              "stock_fut_slippage_pct": ("PT_STOCK_FUT_SLIPPAGE_PCT", 0.10, 0.0, 1.0),   # market slippage on STOCK futures
-             "fair_gap_pct": ("PT_FAIR_GAP_PCT", 0.05, 0.0, 5.0)}   # a future is filled at its fair price when the book is this far behind its underlying
+             "fair_gap_pct": ("PT_FAIR_GAP_PCT", 0.05, 0.0, 5.0),
+             # stock futures only (5 Dec 2026): a new position needs a gap this narrow and a trade this recent. 0 = off.
+             "stock_fut_max_spread_pct": ("PT_STOCK_FUT_MAX_SPREAD_PCT", 0.05, 0.0, 5.0),
+             "stock_fut_max_trade_age_sec": ("PT_STOCK_FUT_MAX_TRADE_AGE_SEC", 30.0, 0.0, 3600.0)}   # a future is filled at its fair price when the book is this far behind its underlying
 
     def hold_left(self, db: Session, user, token: int, cur: int):
         """Minimum holding time (owner's decision, 2 Dec 2026): a position may be reduced or closed by its user only
@@ -665,6 +668,18 @@ class Engine:
         g = self.guard_settings(db)
         max_spread, max_age = g["fut_max_spread_pct"], g["fut_max_trade_age_sec"]
         bid, ask = tick.get("bid"), tick.get("ask")
+        if self.is_stock_future(ins):
+            # Owner's decision, 5 Dec 2026 ("don't offer contracts that are viable to frontrunning ... I don't want
+            # to be gamed, period"): a STOCK future takes a new position only while it is trading like a liquid
+            # contract — a much narrower gap between buying and selling price and a more recent trade than other
+            # futures need. The trader's fills were at a median gap of 0.095%; 52 of his 63 were wider than 0.05%.
+            # The refusal does not quote the figures.
+            s_spread, s_age = g["stock_fut_max_spread_pct"], g["stock_fut_max_trade_age_sec"]
+            ltt = tick.get("ltt")
+            if (s_spread > 0 and bid and ask and ask > bid and (ask - bid) / ((ask + bid) / 2) * 100 > s_spread) \
+                    or (s_age > 0 and ltt and time.time() - ltt > s_age):
+                raise EngineError("Thin liquidity alert: this contract is not trading actively right now. Try again in a moment, "
+                                  "or choose a more active contract. You can always exit what you hold")
         if max_spread > 0 and bid and ask and ask > bid:
             spread = (ask - bid) / ((ask + bid) / 2) * 100
             if spread > max_spread:

@@ -5005,3 +5005,15 @@ confirm first.
 Gate: weekly 6980/0, run.sh 316/0 x2 (weekend count), masters 92/0 x2, timing 19/0 x2, guard 55/0 x2,
 screens 33/0, site 336/0.
 - 5 Dec ~11:35 IST: owner 'yes do it' — the refusal while a stock future's fair price is not known yet now reads 'Loading the latest price for this contract. Please try again in a few seconds'. Weekly 6980/0, run.sh 315/0 and 316/0, masters 92/0 x2, guard 55/0 x2, timing 19/0 x2 (text only; screens and browser checks not rerun). Released.
+
+## 5 Dec 2026 (afternoon) — owner: "don't offer contracts that are viable to frontrunning ... I don't want to be gamed, period"
+- Released: a STOCK future takes a new position only while the gap between its buying and selling price is at
+  most 0.05% and it traded in the last 30 s (stock_fut_max_spread_pct, stock_fut_max_trade_age_sec; both on the
+  Settings page, 0 = as other futures). The refusal is the thin-liquidity message without figures. Exits never
+  refused. Evidence: the watched trader's 63 stock-future fills had a median gap of 0.095%; 52 were wider than
+  0.05%. Cost told to the owner: AJ's and Anshulji2's GODREJPROP futures (gaps 0.06-0.17%) are refused too.
+  Gate: weekly 6986/0, run.sh 316/0 x2, masters 92/0 x2, guard 55/0 x2, timing 19/0 x2, screens 33/0, site 336/0.
+- Owner then asked for a design in which nobody can trade on a price that is behind ("reject a scrip that is
+  behind the price feed"). In progress: an order is filled only on a price the exchange stamped after the order
+  arrived, else on the standing price once the feed is proven healthy over the wait, else refused as not
+  available; per-user markout record. Not released; the owner is told before it is.
